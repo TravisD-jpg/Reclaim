@@ -4,7 +4,7 @@ A living description of the code as it is **right now**. Update this file in the
 
 The requirements live in [project-spec.md](project-spec.md). AI-use disclosure is tracked in [ai-usage.md](ai-usage.md).
 
-_Last updated: 2026-10-21_
+_Last updated: 2026-11-26_
 
 ---
 
@@ -62,7 +62,7 @@ Table names are unquoted, so Postgres stores them in lowercase (`items`, `lostre
 | `01_Categories.sql` | categories | 13 | Team-defined categories |
 | `02_Locations.sql` | locations | 104 buildings (`room_or_area` NULL) + 3 drop-off desks | UA campus map. The desks (`is_dropoff_point = TRUE`) are the Student Union Information Desk, Bierce Library Circulation Desk and UA Police Department Front Desk, one per seeded staff member |
 | `03_Items.sql` | items | 400 | Cleaned rows from the Kaggle dataset, with stations mapped to UA buildings; all set to `status = 'stored'`. Dates span 2026-02-19 to 2026-03-21; 10 rows dated Feb 29 (invalid in 2026) were moved to Feb 28. The Kaggle names were generic (114 rows were just "Bag"), so on 2026-10-24 every row got a distinct, realistic name and description (e.g. "Navy JanSport backpack"). Category, building, date and any Kaggle color were kept. New text never gives away the row's secret detail. Pickup desk: wallets, electronics, keys, jewelry, documents and cash go to UAPD; bags go to the Student Union (most room); everything else goes to Bierce |
-| `04_Users.sql` | users | 20 | Team-entered accounts: 2 `dev` (Travis, Davonte), 3 `staff` (one per lost-and-found desk), 15 `user` students. UANet-style emails and 7-digit UA IDs. Every demo password is `reclaim`, base64-encoded (see deviations) |
+| `04_Users.sql` | users | 20 | Team-entered accounts: 2 `dev` (Travis, Davonte), 3 `staff` (one per lost-and-found desk), 15 `user` students. UANet-style emails and 7-digit UA IDs. Every demo password is `reclaim`, stored as a salted BCrypt hash from pgcrypto's `crypt(..., gen_salt('bf', 10))`, which BCrypt.Net-Next verifies. Enables the `pgcrypto` extension |
 | `05_ItemSecretDetails.sql` | itemsecretdetails | 40 | Hidden details on seeded items (e.g. "Broken zipper"), matched by item name, building and date found |
 | `06_LostReports.sql` | lostreports | 6 | Filed by 6 different students: 3 `closed` (item returned), 3 `open`. "Navy blue jacket" describes a real stored item, a known answer for Smart Search |
 | `07_Claims.sql` | claims | 4 | Each approved by a staff member: 3 linked to a lost report, 1 walk-in (`report_id` NULL). Sets those items to `claimed` |
@@ -80,6 +80,7 @@ One-time scripts for databases loaded from an older seed. Not needed on a fresh 
 |---|---|
 | `2026-10-24_distinct_item_names.sql` | Updates the 400 seeded items to the new names and descriptions, matching by `item_id` and the old name, so items created, edited or deleted through the app are skipped. Runs in one transaction. **Run on Neon 2026-10-24:** 399 rows updated; item 13 had been deleted during testing |
 | `2026-10-25_item_pickup_location.sql` | Adds the 3 drop-off desks, adds `items.held_at_location_id`, fills it for every item with the same rule as `03_Items.sql`, then sets it NOT NULL. One transaction. **Run on Neon 2026-10-25:** desks got ids 105 (UAPD), 106 (Student Union), 107 (Bierce); items split 139 UAPD / 156 Union / 105 Bierce |
+| `2026-11-26_bcrypt_passwords.sql` | Enables `pgcrypto`, then replaces every base64 password with a salted BCrypt hash of the decoded password. Skips rows already hashed (`$2…`), so it is safe to rerun. One transaction. **Not yet run on Neon** |
 
 ### Known issues
 - `Users.role` allows `user`, `staff` and `dev`.
@@ -124,6 +125,7 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | DELETE | `/api/items/{id}` | staff* | Delete an item (its secret details cascade); 204, 404 if missing, 409 if it has claims or verification attempts | items |
 
 | GET | `/api/users` | any | All accounts (id, name, email, role), devs then staff then students. Never returns `password_hash`. Feeds the demo's account switch | users |
+| POST | `/api/auth/login` | any | Checks `email` (case-insensitive) and `password` against the BCrypt hash. Returns the account (id, name, email, role), or 401 "Incorrect email or password." for an unknown email or a wrong password alike. No session or token yet (roadmap Phase 3) | users |
 | GET | `/api/lost-reports` | any | Search lost reports. Optional `search` (name or description), `userId`, `status`. Newest first | lostreports, users, categories, locations |
 | GET | `/api/lost-reports/{id}` | any | One report with reporter, category and building names; 404 if missing | lostreports, users, categories, locations |
 | POST | `/api/lost-reports` | any | File a report; `userId` required, status defaults to `open`. 201, or 400 on validation errors or a nonexistent user/category/location | lostreports |
@@ -221,7 +223,7 @@ Everyone shares the `production` database, so writes are visible to the whole te
 | Insert/update/delete (users: lost reports; staff: everything) | Done for items, lost reports and claims (API) |
 | Search by name / location / category | Done (`GET /api/items`) |
 | Item-history join (status, claim date, approving staff, found location) | Done (`GET /api/items/{id}/history`, shown on the item detail page) |
-| Login (BCrypt) | Not started |
+| Login (BCrypt) | Password check done (`POST /api/auth/login`); session/token, role enforcement and login page not started |
 | Smart Search (FuzzySharp scoring → MatchCandidates) | Not started (due Nov 13) |
 | Identity Verification (ItemSecretDetails, VerificationAttempts) | Not started (due Nov 27) |
 
@@ -235,4 +237,3 @@ Report these in the next stage report.
 | Item data comes from the Kaggle dataset (Stage 3 §3) | Category, location and date come from Kaggle, but names and descriptions were rewritten (AI-assisted) because the originals were too generic to tell items apart | Generic names made the catalog unusable and would break Smart Search's text matching. Explain in the Stage 4 report |
 | `Users.role` is `user` or `staff` (Stage 3 schema) | Adds a third role, `dev` | A real deployment needs an admin role above staff to manage staff accounts and the system |
 | `Items` has no pickup location (Stage 3 schema) | Adds `held_at_location_id` NOT NULL, FK to a `Locations` row with `is_dropoff_point = TRUE` (checked by the API) | Users had no way to know where to collect an item; this also puts the unused `is_dropoff_point` column to work. Explain in the Stage 4 report |
-| Passwords hashed with BCrypt.Net-Next (Stage 3 stack) | Seed passwords are base64-encoded, which is reversible | Acceptable for a demo with test accounts only; switch to BCrypt if time allows (roadmap Phase 7) |

@@ -65,6 +65,17 @@ GET {{Reclaim.Api_HostAddress}}/api/users
 
 ###
 
+# Every seeded account's password is "reclaim"; a wrong password returns 401
+POST {{Reclaim.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "ml57@uakron.edu",
+  "password": "reclaim"
+}
+
+###
+
 # Search: any mix of search, userId, status
 GET {{Reclaim.Api_HostAddress}}/api/lost-reports?status=open
 

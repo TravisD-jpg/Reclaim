@@ -4,7 +4,7 @@ The ordered plan from now to final submission. Each checkbox is roughly one bloc
 
 Requirements come from [project-spec.md](project-spec.md).
 
-_Last updated: 2026-10-24_
+_Last updated: 2026-11-26_
 
 ---
 
@@ -41,14 +41,14 @@ Goal: everything Stage 4 asks us to demo.
 - [x] Add/edit item form (staff), plus delete on the detail page
 - [x] Lost report form, plus the lost reports list
 
-## Phase 2 — Stage 4 demo and report (due **Oct 26**)
+## Phase 2 — Stage 4 demo and report (due **Oct 26**) ✅
 - [x] Make the seed items realistic: many share the same generic name and description (e.g. "Jewelry" / "Metal jewelry."), so give each a distinct name and description before the demo
 - [x] Demo script, 5–8 minutes: talking points in [demo-stage4.md](demo-stage4.md)
-- [ ] Stage 4 report: title, summary, database and platforms, real data source, function descriptions, advanced-function plan
+- [x] Stage 4 report: title, summary, database and platforms, real data source, function descriptions, advanced-function plan
 
 ## Phase 3 — Login and roles (early Nov)
 Needed before Identity Verification, because it depends on staff-only permissions.
-- [ ] `POST /auth/login` with BCrypt password check
+- [x] `POST /api/auth/login` with BCrypt password check (seed passwords switched from base64 to BCrypt)
 - [ ] Session or token; the API enforces user vs. staff on every endpoint
 - [ ] Login page; UI hides staff-only actions from regular users
 
@@ -64,8 +64,8 @@ Needed before Identity Verification, because it depends on staff-only permission
 - [ ] Measure accuracy against the test set (for the Stage 5 report and the demo)
 - [ ] Unit tests for the scoring algorithm (xUnit project): known matches score high, wrong items score low, and each factor is checked separately
 
-## Phase 5 — Stage 5 progress report (due **Nov 25**)
-- [ ] Current status, real data summary, and how Smart Search is implemented
+## Phase 5 — Stage 5 progress report (due **Nov 25**) ✅
+- [x] Current status, real data summary, and how Smart Search is implemented
 
 ## Phase 6 — Advanced Function 2: Identity Verification (due **Nov 27**)
 - [ ] Staff add or edit secret details when logging an item; never returned to non-staff users
@@ -77,7 +77,7 @@ Needed before Identity Verification, because it depends on staff-only permission
 
 ## Phase 7 — Polish and final demo (due **Nov 30**)
 - [ ] Bug fixes, UI cleanup, readability pass on all code
-- [ ] _If time:_ replace base64 passwords with BCrypt hashes (seed and login)
+- [x] ~~_If time:_ replace base64 passwords with BCrypt hashes (seed and login)~~ Done early, in Phase 3
 - [ ] Slides and a 10–15 minute demo script covering basic functions and both advanced functions
 - [ ] Rehearse against the time limit
 

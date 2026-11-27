@@ -1,7 +1,8 @@
--- Every account's demo password is "reclaim".
--- Bad security practice to encode passwords, not hash, but this is a demo application.
+-- Every account's demo password is "reclaim", stored as a BCrypt hash with its own salt.
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 INSERT INTO Users (name, email, uakron_id, role, password_hash)
-SELECT name, email, uakron_id, role, encode(convert_to('reclaim', 'UTF8'), 'base64')
+SELECT name, email, uakron_id, role, crypt('reclaim', gen_salt('bf', 10))
 FROM (VALUES
     -- Developers (admin)
     ('Travis Dumire', 'trd61@uakron.edu', '7010607', 'dev'),
