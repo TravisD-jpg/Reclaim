@@ -1,3 +1,10 @@
+let handleUnauthorized = () => {}
+
+// Lets the auth provider sign the user out when the session cookie expires.
+export function onUnauthorized(handler) {
+  handleUnauthorized = handler
+}
+
 // Thin fetch wrapper. In development, Vite proxies /api to the .NET API.
 async function request(method, path, body) {
   const response = await fetch(`/api${path}`, {
@@ -5,6 +12,9 @@ async function request(method, path, body) {
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   })
+  if (response.status === 401) {
+    handleUnauthorized()
+  }
   if (!response.ok) {
     throw new Error(await errorMessage(response))
   }

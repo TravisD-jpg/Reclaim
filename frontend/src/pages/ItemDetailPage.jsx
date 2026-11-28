@@ -5,13 +5,13 @@ import { notifications } from '@mantine/notifications'
 import { IconArrowLeft, IconMapPin, IconPencil, IconTrash } from '@tabler/icons-react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../api'
-import { useAccount } from '../account/accountContext'
+import { useAuth } from '../auth/authContext'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatDate, formatDateTime } from '../format'
 
 export function ItemDetailPage() {
   const { id } = useParams()
-  const { isStaff } = useAccount()
+  const { isStaff } = useAuth()
   const [history, setHistory] = useState(null)
   const [notFound, setNotFound] = useState(false)
   const [confirmOpen, confirm] = useDisclosure(false)

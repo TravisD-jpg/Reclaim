@@ -4,7 +4,7 @@ A living description of the code as it is **right now**. Update this file in the
 
 The requirements live in [project-spec.md](project-spec.md). AI-use disclosure is tracked in [ai-usage.md](ai-usage.md).
 
-_Last updated: 2026-11-27_
+_Last updated: 2026-11-28_
 
 ---
 
@@ -161,12 +161,12 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 | File / folder | Purpose |
 |---|---|
 | `vite.config.js` | Dev server proxies `/api` to http://localhost:5102, so the browser only talks to one origin and the API needs no CORS setup |
-| `src/main.jsx` | Wraps the app in `MantineProvider` (theme), `Notifications` (toasts), `BrowserRouter`, and `AccountProvider` |
-| `src/App.jsx` | Route table; every page renders inside `AppLayout` |
+| `src/main.jsx` | Wraps the app in `MantineProvider` (theme), `Notifications` (toasts), `BrowserRouter`, and `AuthProvider` |
+| `src/App.jsx` | Route table. `/login` stands alone; every other page sits behind `RequireAuth` and renders inside `AppLayout`. The item form and claims routes also need staff |
 | `src/theme.js` | UA navy (`akronBlue`, #041E42) and gold (`akronGold`, #A89968) as Mantine colors; navy is the primary color |
-| `src/api.js` | `api.get/post/put/delete(path, body)`. Prefixes `/api`, sends JSON, and throws an `Error` with a readable message from the API's validation or plain-text errors |
-| `src/account/` | The demo's "Acting as" switch. `AccountProvider` loads `/api/users` and remembers the choice in localStorage; `useAccount()` returns `{ users, account, isStaff, setUserId }`; `AccountSwitch` is the grouped dropdown in the header. Defaults to the first staff member. **Replaced by login in Phase 3** |
-| `src/layout/AppLayout.jsx` | Navy header with gold underline: logo, nav links (Claims shows only for staff/dev), account switch. Pages render in a gray content area |
+| `src/api.js` | `api.get/post/put/delete(path, body)`. Prefixes `/api`, sends JSON, and throws an `Error` with a readable message from the API's validation or plain-text errors. Any 401 calls the handler set with `onUnauthorized`, which signs the user out |
+| `src/auth/` | `AuthProvider` asks `GET /api/auth/me` who is signed in on load (the session is an HttpOnly cookie, so the browser can't read it) and clears the account on any 401. `useAuth()` returns `{ account, isStaff, loading, login, logout }`. `RequireAuth` sends signed-out visitors to `/login` (remembering the page they wanted) and, with `staffOnly`, sends non-staff to the catalog. `UserMenu` is the header's role badge and name, with the email and **Log out** in its dropdown |
+| `src/layout/AppLayout.jsx` | Navy header with gold underline: logo, nav links (Claims shows only for staff/dev), user menu. Pages render in a gray content area |
 | `src/layout/PageHeader.jsx` | Shared page title, description, and action buttons |
 | `src/pages/` | One component per route |
 | `src/components/StatusBadge.jsx` | Colored badge for item and lost report statuses |
@@ -176,8 +176,7 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 **Conventions:**
 - Use Mantine components and theme colors (`akronBlue`, `akronGold`) instead of custom CSS. Custom CSS goes in a `*.module.css` next to its component.
 - Pages call the API through `api.js`, never `fetch` directly.
-- Hide staff-only actions with `isStaff` from `useAccount()`.
-- **Until the login page lands (roadmap Phase 3), API calls from the frontend return 401**: the API now requires a session, and the account switch doesn't create one.
+- Hide staff-only actions with `isStaff` from `useAuth()`, and wrap staff-only routes in `<RequireAuth staffOnly />`. This only tidies the UI; the API enforces the real rules.
 - Show failures with `notifications.show({ color: 'red', ... })`.
 
 - `frontend/README.md` is the unchanged Vite template README.
@@ -185,12 +184,13 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 ### Pages
 | Route | Page | Who | Status |
 |---|---|---|---|
+| `/login` | `LoginPage` | signed out | Done. Email and password, posted to `POST /api/auth/login`. A wrong login shows the API's message in a red alert. On success, or if already signed in, goes to the page that sent you here (or the catalog) |
 | `/` | `CatalogPage` | everyone | Done. Search box (debounced 300 ms), category, building and status filters, all sent to `GET /api/items`. Shows `stored` items by default; table of 25 per page. Clicking a row opens its detail page. Staff see a **Log item** button |
 | `/items/:id` | `ItemDetailPage` | everyone | Done. Shows `GET /api/items/{id}/history`. Stored items show a **Pick up at** banner with the drop-off desk and a note to bring a UA ID. Item details (category, building and room, held at, date found, logged by) and its claim (date, claimant, approving staff, linked lost report). Claimant email and failed verification count show only for staff. Staff also get **Edit** and **Delete** (with a confirm dialog; the API's 409 message shows if the item has claims) |
-| `/items/new`, `/items/:id/edit` | `ItemFormPage` | staff/dev (buttons hidden otherwise) | Done. One form for both: name, description, category, building, held at (required; drop-off desks only), date found (native date input), status, photo URL. `POST` or `PUT /api/items`, then opens the item. Status offers only stored/disposed; `claimed` is set by the claims endpoints, so a claimed item's status is locked |
-| `/lost-reports` | `LostReportsPage` | everyone | Done. Table of reports from `GET /api/lost-reports`, newest first. Staff see every report with a "Reported by" column; everyone else sees only their own (`?userId=`). **Report lost item** button for everyone |
-| `/lost-reports/new` | `LostReportFormPage` | everyone | Done. Name, description, category, last-seen building, date lost. `POST /api/lost-reports` as the "Acting as" account, then back to the list. Status starts `open` |
-| `/claims` | `ClaimsPage` | staff/dev (nav link hidden otherwise) | Placeholder |
+| `/items/new`, `/items/:id/edit` | `ItemFormPage` | staff/dev (route guarded, buttons hidden) | Done. One form for both: name, description, category, building, held at (required; drop-off desks only), date found (native date input), status, photo URL. `POST` or `PUT /api/items`, then opens the item. Status offers only stored/disposed; `claimed` is set by the claims endpoints, so a claimed item's status is locked |
+| `/lost-reports` | `LostReportsPage` | everyone | Done. Table of reports from `GET /api/lost-reports`, newest first. Staff see every report with a "Reported by" column; everyone else sees only their own (the API filters them). **Report lost item** button for everyone |
+| `/lost-reports/new` | `LostReportFormPage` | everyone | Done. Name, description, category, last-seen building, date lost. `POST /api/lost-reports` as the signed-in user, then back to the list. Status starts `open` |
+| `/claims` | `ClaimsPage` | staff/dev (route guarded, nav link hidden) | Placeholder |
 
 ---
 
@@ -228,7 +228,7 @@ Everyone shares the `production` database, so writes are visible to the whole te
 | Insert/update/delete (users: lost reports; staff: everything) | Done for items, lost reports and claims (API) |
 | Search by name / location / category | Done (`GET /api/items`) |
 | Item-history join (status, claim date, approving staff, found location) | Done (`GET /api/items/{id}/history`, shown on the item detail page) |
-| Login (BCrypt) | API done: BCrypt check, cookie session, roles enforced on every endpoint. Login page not started |
+| Login (BCrypt) | Done: BCrypt check, cookie session, roles enforced on every endpoint, login page and guarded routes |
 | Smart Search (FuzzySharp scoring → MatchCandidates) | Not started (due Nov 13) |
 | Identity Verification (ItemSecretDetails, VerificationAttempts) | Not started (due Nov 27) |
 

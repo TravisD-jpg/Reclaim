@@ -4,14 +4,14 @@ import { useForm } from '@mantine/form'
 import { notifications } from '@mantine/notifications'
 import { useNavigate } from 'react-router'
 import { api } from '../api'
-import { useAccount } from '../account/accountContext'
+import { useAuth } from '../auth/authContext'
 import { useLookups } from '../hooks/useLookups'
 import { PageHeader } from '../layout/PageHeader'
 
-// Files a report as the "Acting as" account. Status starts as open on the server.
+// Files a report as the signed-in user. Status starts as open on the server.
 export function LostReportFormPage() {
   const navigate = useNavigate()
-  const { account } = useAccount()
+  const { account } = useAuth()
   const { categoryOptions, locationOptions } = useLookups()
   const [saving, setSaving] = useState(false)
 
@@ -71,7 +71,7 @@ export function LostReportFormPage() {
 
         <Group justify="flex-end" mt="lg">
           <Button variant="default" onClick={() => navigate(-1)}>Cancel</Button>
-          <Button type="submit" loading={saving} disabled={!account}>File report</Button>
+          <Button type="submit" loading={saving}>File report</Button>
         </Group>
       </Paper>
     </>

@@ -4,7 +4,7 @@ The ordered plan from now to final submission. Each checkbox is roughly one bloc
 
 Requirements come from [project-spec.md](project-spec.md).
 
-_Last updated: 2026-11-27_
+_Last updated: 2026-11-28_
 
 ---
 
@@ -35,7 +35,7 @@ Goal: everything Stage 4 asks us to demo.
 
 **Frontend**
 - [x] Mantine setup with UA theme, routing, app layout, and an API client
-- [x] Temporary "Acting as" account switch in the header (replaced by login in Phase 3)
+- [x] Temporary "Acting as" account switch in the header (replaced by login in Phase 3, now removed)
 - [x] Catalog page with search and filters
 - [x] Item detail page with history
 - [x] Add/edit item form (staff), plus delete on the detail page
@@ -46,11 +46,11 @@ Goal: everything Stage 4 asks us to demo.
 - [x] Demo script, 5–8 minutes: talking points in [demo-stage4.md](demo-stage4.md)
 - [x] Stage 4 report: title, summary, database and platforms, real data source, function descriptions, advanced-function plan
 
-## Phase 3 — Login and roles (early Nov)
+## Phase 3 — Login and roles (early Nov) ✅
 Needed before Identity Verification, because it depends on staff-only permissions.
 - [x] `POST /api/auth/login` with BCrypt password check (seed passwords switched from base64 to BCrypt)
 - [x] Session or token; the API enforces user vs. staff on every endpoint (cookie session)
-- [ ] Login page; UI hides staff-only actions from regular users
+- [x] Login page; UI hides staff-only actions from regular users
 
 ## Phase 4 — Advanced Function 1: Smart Search (due **Nov 13**)
 - [ ] Write ~100 lost reports that describe known seeded items in the owner's own words (gives a test set with known answers)
