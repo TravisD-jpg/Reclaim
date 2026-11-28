@@ -1,6 +1,7 @@
 using Dapper;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using Reclaim.Api.Auth;
 using Reclaim.Api.Models;
 
 namespace Reclaim.Api.Controllers;
@@ -22,9 +23,14 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
         LEFT JOIN locations l ON l.location_id = lr.last_seen_location_id
         """;
 
+    // Staff see every report; everyone else sees only their own.
     [HttpGet]
     public async Task<IEnumerable<LostReport>> Search([FromQuery] LostReportSearch filters)
     {
+        if (!User.IsStaff())
+        {
+            filters = filters with { UserId = User.GetUserId() };
+        }
         await using var connection = await dataSource.OpenConnectionAsync();
         return await connection.QueryAsync<LostReport>(
             SelectReports + """
@@ -41,12 +47,20 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
     {
         await using var connection = await dataSource.OpenConnectionAsync();
         var report = await FindReport(connection, id);
-        return report == null ? NotFound() : report;
+        if (report == null)
+        {
+            return NotFound();
+        }
+        return CanAccess(report.UserId) ? report : Forbid();
     }
 
     [HttpPost]
     public async Task<ActionResult<LostReport>> Create(LostReportRequest request)
     {
+        if (!CanAccess(request.UserId))
+        {
+            return Forbid();
+        }
         await using var connection = await dataSource.OpenConnectionAsync();
         try
         {
@@ -69,6 +83,15 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
     public async Task<ActionResult<LostReport>> Update(int id, LostReportRequest request)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
+        var ownerId = await FindOwner(connection, id);
+        if (ownerId == null)
+        {
+            return NotFound();
+        }
+        if (!CanAccess(ownerId) || !CanAccess(request.UserId))
+        {
+            return Forbid();
+        }
         try
         {
             var updated = await connection.ExecuteAsync(
@@ -92,6 +115,15 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
     public async Task<IActionResult> Delete(int id)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
+        var ownerId = await FindOwner(connection, id);
+        if (ownerId == null)
+        {
+            return NotFound();
+        }
+        if (!CanAccess(ownerId))
+        {
+            return Forbid();
+        }
         try
         {
             var deleted = await connection.ExecuteAsync("DELETE FROM lostreports WHERE report_id = @Id", new { Id = id });
@@ -102,6 +134,12 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
             return Conflict("This report is linked to a claim or match and can't be deleted. Close it instead.");
         }
     }
+
+    // Staff can act on any report; everyone else only on their own.
+    private bool CanAccess(int? ownerId) => User.IsStaff() || ownerId == User.GetUserId();
+
+    private static Task<int?> FindOwner(NpgsqlConnection connection, int id) =>
+        connection.ExecuteScalarAsync<int?>("SELECT user_id FROM lostreports WHERE report_id = @Id", new { Id = id });
 
     private static Task<LostReport?> FindReport(NpgsqlConnection connection, int id) =>
         connection.QuerySingleOrDefaultAsync<LostReport>(SelectReports + " WHERE lr.report_id = @Id", new { Id = id });

@@ -1,15 +1,17 @@
 using Dapper;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using Reclaim.Api.Auth;
 using Reclaim.Api.Models;
 
 namespace Reclaim.Api.Controllers;
 
+[Authorize(Policy = Policies.Staff)]
 [ApiController]
 [Route("api/users")]
 public class UsersController(NpgsqlDataSource dataSource) : ControllerBase
 {
-    // Feeds the demo's "Acting as" account switch until login replaces it.
     [HttpGet]
     public async Task<IEnumerable<User>> GetAll()
     {

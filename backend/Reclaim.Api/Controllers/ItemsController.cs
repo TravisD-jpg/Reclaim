@@ -1,6 +1,8 @@
 using Dapper;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using Reclaim.Api.Auth;
 using Reclaim.Api.Models;
 
 namespace Reclaim.Api.Controllers;
@@ -47,6 +49,7 @@ public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
 
     // The Stage 2 multi-table join: item, category, location, the staff who logged it,
     // its claim, the claimant, the approving staff, and the lost report behind the claim.
+    // Claimant email and failed attempts are staff-only.
     [HttpGet("{id:int}/history")]
     public async Task<ActionResult<ItemHistory>> GetHistory(int id)
     {
@@ -76,9 +79,14 @@ public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
             WHERE i.item_id = @Id
             """,
             new { Id = id });
-        return history == null ? NotFound() : history;
+        if (history == null)
+        {
+            return NotFound();
+        }
+        return User.IsStaff() ? history : history with { ClaimantEmail = null, FailedAttempts = null };
     }
 
+    [Authorize(Policy = Policies.Staff)]
     [HttpPost]
     public async Task<ActionResult<Item>> Create(ItemRequest request)
     {
@@ -89,11 +97,12 @@ public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
         {
             var id = await connection.ExecuteScalarAsync<int>(
                 """
-                INSERT INTO items (name, description, category_id, found_location_id, held_at_location_id, date_found, status, photo_url)
-                VALUES (@Name, @Description, @CategoryId, @FoundLocationId, @HeldAtLocationId, @DateFound, @Status, @PhotoUrl)
+                INSERT INTO items (name, description, category_id, found_location_id, held_at_location_id, date_found, status, photo_url, logged_by)
+                VALUES (@Name, @Description, @CategoryId, @FoundLocationId, @HeldAtLocationId, @DateFound, @Status, @PhotoUrl, @LoggedBy)
                 RETURNING item_id
                 """,
-                request);
+                new { request.Name, request.Description, request.CategoryId, request.FoundLocationId,
+                      request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl, LoggedBy = User.GetUserId() });
             return CreatedAtAction(nameof(GetById), new { id }, await FindItem(connection, id));
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation)
@@ -102,6 +111,7 @@ public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
         }
     }
 
+    [Authorize(Policy = Policies.Staff)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<Item>> Update(int id, ItemRequest request)
     {
@@ -128,6 +138,7 @@ public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
         }
     }
 
+    [Authorize(Policy = Policies.Staff)]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {

@@ -4,7 +4,7 @@ The ordered plan from now to final submission. Each checkbox is roughly one bloc
 
 Requirements come from [project-spec.md](project-spec.md).
 
-_Last updated: 2026-11-26_
+_Last updated: 2026-11-27_
 
 ---
 
@@ -49,7 +49,7 @@ Goal: everything Stage 4 asks us to demo.
 ## Phase 3 — Login and roles (early Nov)
 Needed before Identity Verification, because it depends on staff-only permissions.
 - [x] `POST /api/auth/login` with BCrypt password check (seed passwords switched from base64 to BCrypt)
-- [ ] Session or token; the API enforces user vs. staff on every endpoint
+- [x] Session or token; the API enforces user vs. staff on every endpoint (cookie session)
 - [ ] Login page; UI hides staff-only actions from regular users
 
 ## Phase 4 — Advanced Function 1: Smart Search (due **Nov 13**)

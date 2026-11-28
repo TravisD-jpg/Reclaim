@@ -21,4 +21,4 @@ public record ItemHistory(
     int? ReportId,
     string? ReportName,
     DateOnly? DateLost,
-    long FailedAttempts);
+    long? FailedAttempts);

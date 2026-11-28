@@ -4,7 +4,7 @@ A living description of the code as it is **right now**. Update this file in the
 
 The requirements live in [project-spec.md](project-spec.md). AI-use disclosure is tracked in [ai-usage.md](ai-usage.md).
 
-_Last updated: 2026-11-26_
+_Last updated: 2026-11-27_
 
 ---
 
@@ -80,7 +80,7 @@ One-time scripts for databases loaded from an older seed. Not needed on a fresh 
 |---|---|
 | `2026-10-24_distinct_item_names.sql` | Updates the 400 seeded items to the new names and descriptions, matching by `item_id` and the old name, so items created, edited or deleted through the app are skipped. Runs in one transaction. **Run on Neon 2026-10-24:** 399 rows updated; item 13 had been deleted during testing |
 | `2026-10-25_item_pickup_location.sql` | Adds the 3 drop-off desks, adds `items.held_at_location_id`, fills it for every item with the same rule as `03_Items.sql`, then sets it NOT NULL. One transaction. **Run on Neon 2026-10-25:** desks got ids 105 (UAPD), 106 (Student Union), 107 (Bierce); items split 139 UAPD / 156 Union / 105 Bierce |
-| `2026-11-26_bcrypt_passwords.sql` | Enables `pgcrypto`, then replaces every base64 password with a salted BCrypt hash of the decoded password. Skips rows already hashed (`$2…`), so it is safe to rerun. One transaction. **Not yet run on Neon** |
+| `2026-11-26_bcrypt_passwords.sql` | Enables `pgcrypto`, then replaces every base64 password with a salted BCrypt hash of the decoded password. Skips rows already hashed (`$2…`), so it is safe to rerun. One transaction. **Run on Neon 2026-11-28:** all 20 users hashed; each verifies against `reclaim` |
 
 ### Known issues
 - `Users.role` allows `user`, `staff` and `dev`.
@@ -96,7 +96,9 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | Concern | Current state |
 |---|---|
 | Packages | Dapper, Npgsql, BCrypt.Net-Next, FuzzySharp, Swashbuckle, Microsoft.AspNetCore.OpenApi |
-| `Program.cs` | Loads `.env.local`, registers one `NpgsqlDataSource` singleton, controllers + OpenAPI. No CORS or auth yet |
+| `Program.cs` | Loads `.env.local`, registers one `NpgsqlDataSource` singleton, cookie authentication, the `Staff` policy, controllers + OpenAPI. No CORS (Vite proxies `/api`) |
+| Auth | Login sets an HttpOnly, SameSite=Strict cookie (`reclaim_session`, 8 hours, sliding) holding the user's id, name, email and role. A fallback policy makes **every endpoint require a signed-in user** unless marked `[AllowAnonymous]` (only `/health/db`, `/api/auth/login` and OpenAPI). `[Authorize(Policy = Policies.Staff)]` allows `staff` and `dev`. No session returns 401 and the wrong role returns 403, never a redirect |
+| `Auth/CurrentUser.cs` | `User.GetUserId()` and `User.IsStaff()` for controllers, plus the `Policies.Staff` name |
 | `EnvFile.cs` | Walks up from the working directory to the nearest `.env.local` and loads it into environment variables. Never overrides variables that are already set |
 | `Data/DatabaseUrl.cs` | Converts Neon's `postgresql://` URL to an Npgsql connection string (SSL required, plus channel binding when the URL asks for it) |
 | Connection string | `DATABASE_URL` from `.env.local` or the environment. The API won't start without it. Never put it in `appsettings.json` |
@@ -108,37 +110,39 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 - `DefaultTypeMap.MatchNamesWithUnderscores = true` (set in `Program.cs`) maps snake_case columns like `category_id` to PascalCase properties like `CategoryId`, so queries select real column names without aliases.
 - Response shapes live in `Models/` as records. JSON output is camelCase (`categoryId`).
 - Feature routes are prefixed with `api/`.
-- Writes that touch several tables (claims) run in one transaction (`BeginTransactionAsync`), so they all succeed or none do. Rules the schema can't express (approver must be staff) are checked inside that transaction.
+- Writes that touch several tables (claims) run in one transaction (`BeginTransactionAsync`), so they all succeed or none do. Rules the schema can't express (a linked report must be the claimant's) are checked inside that transaction.
 
 ### Endpoints
 
 | Method | Route | Role | Description | Tables |
 |---|---|---|---|---|
-| GET | `/health/db` | any | Returns the Postgres version and item count to prove the API can reach Neon | items |
+| GET | `/health/db` | anyone | Returns the Postgres version and item count to prove the API can reach Neon | items |
 | GET | `/api/categories` | any | All categories, sorted by name (for dropdowns) | categories |
 | GET | `/api/locations` | any | All locations, sorted by building (for dropdowns) | locations |
 | GET | `/api/items` | any | Search items. Optional `search` (partial match on name or description), `categoryId`, `locationId`, `status`. Newest first | items, categories, locations |
 | GET | `/api/items/{id}` | any | One item with its category and building names and its pickup desk; 404 if missing | items, categories, locations |
-| GET | `/api/items/{id}/history` | staff* | **The multi-table join.** Item details, category, found location, pickup desk, the staff who logged it, its claim (date, claimant, approving staff), the lost report behind the claim, and the failed verification count. All `LEFT JOIN`s, so unclaimed items still return; 404 if missing | items, categories, locations, users (×3), claims, lostreports, verificationattempts |
-| POST | `/api/items` | staff* | Create an item; returns 201 with the new item. `heldAtLocationId` is required. 400 on validation errors, a nonexistent category/location, or a pickup location that isn't a drop-off point | items, locations |
-| PUT | `/api/items/{id}` | staff* | Replace an item's fields (same checks as POST); 404 if missing | items, locations |
-| DELETE | `/api/items/{id}` | staff* | Delete an item (its secret details cascade); 204, 404 if missing, 409 if it has claims or verification attempts | items |
+| GET | `/api/items/{id}/history` | staff | **The multi-table join.** Item details, category, found location, pickup desk, the staff who logged it, its claim (date, claimant, approving staff), the lost report behind the claim, and the failed verification count. Claimant email and failed count are `null` for non-staff. All `LEFT JOIN`s, so unclaimed items still return; 404 if missing | items, categories, locations, users (×3), claims, lostreports, verificationattempts |
+| POST | `/api/items` | staff | Create an item, with `logged_by` set to the signed-in staff member; returns 201 with the new item. `heldAtLocationId` is required. 400 on validation errors, a nonexistent category/location, or a pickup location that isn't a drop-off point | items, locations |
+| PUT | `/api/items/{id}` | staff | Replace an item's fields (same checks as POST); 404 if missing | items, locations |
+| DELETE | `/api/items/{id}` | staff | Delete an item (its secret details cascade); 204, 404 if missing, 409 if it has claims or verification attempts | items |
 
-| GET | `/api/users` | any | All accounts (id, name, email, role), devs then staff then students. Never returns `password_hash`. Feeds the demo's account switch | users |
-| POST | `/api/auth/login` | any | Checks `email` (case-insensitive) and `password` against the BCrypt hash. Returns the account (id, name, email, role), or 401 "Incorrect email or password." for an unknown email or a wrong password alike. No session or token yet (roadmap Phase 3) | users |
-| GET | `/api/lost-reports` | any | Search lost reports. Optional `search` (name or description), `userId`, `status`. Newest first | lostreports, users, categories, locations |
-| GET | `/api/lost-reports/{id}` | any | One report with reporter, category and building names; 404 if missing | lostreports, users, categories, locations |
-| POST | `/api/lost-reports` | any | File a report; `userId` required, status defaults to `open`. 201, or 400 on validation errors or a nonexistent user/category/location | lostreports |
-| PUT | `/api/lost-reports/{id}` | owner/staff* | Replace a report's fields; 404 if missing | lostreports |
-| DELETE | `/api/lost-reports/{id}` | owner/staff* | Delete a report; 204, 404 if missing, 409 if a claim or match links to it (close it instead) | lostreports |
+| GET | `/api/users` | staff | All accounts (id, name, email, role), devs then staff then students. Never returns `password_hash` | users |
+| POST | `/api/auth/login` | anyone | Checks `email` (case-insensitive) and `password` against the BCrypt hash. Sets the session cookie and returns the account (id, name, email, role), or 401 "Incorrect email or password." for an unknown email or a wrong password alike | users |
+| GET | `/api/auth/me` | any | The signed-in account, read from the cookie (lets the frontend restore a session on reload) | — |
+| POST | `/api/auth/logout` | any | Clears the session cookie; 204 | — |
+| GET | `/api/lost-reports` | any | Search lost reports. Optional `search` (name or description), `userId`, `status`. Newest first. Non-staff always get only their own (`userId` is forced) | lostreports, users, categories, locations |
+| GET | `/api/lost-reports/{id}` | owner/staff | One report with reporter, category and building names; 404 if missing, 403 if it isn't yours | lostreports, users, categories, locations |
+| POST | `/api/lost-reports` | any | File a report; `userId` required and must be your own unless you're staff (403), status defaults to `open`. 201, or 400 on validation errors or a nonexistent user/category/location | lostreports |
+| PUT | `/api/lost-reports/{id}` | owner/staff | Replace a report's fields; 404 if missing, 403 if it isn't yours or you reassign it to someone else | lostreports |
+| DELETE | `/api/lost-reports/{id}` | owner/staff | Delete a report; 204, 404 if missing, 403 if it isn't yours, 409 if a claim or match links to it (close it instead) | lostreports |
 
-| GET | `/api/claims` | staff* | List claims with item, claimant, approver and report names. Optional `itemId`, `userId`, `approvedBy`. Newest first | claims, items, users (×2), lostreports |
-| GET | `/api/claims/{id}` | staff* | One claim; 404 if missing | same |
-| POST | `/api/claims` | staff* | Approve a claim. **One transaction:** insert the claim, set the item to `claimed`, close the linked report. 400 if the approver isn't staff/dev, the report isn't the claimant's, or the item/claimant doesn't exist; 409 if the item isn't `stored` | claims, items, lostreports |
-| PUT | `/api/claims/{id}` | staff* | Change claimant, report, approver or date (not the item). If the report changes, the old one reopens and the new one closes | claims, lostreports |
-| DELETE | `/api/claims/{id}` | staff* | Undo a claim. **One transaction:** delete it, set the item back to `stored`, reopen the linked report | claims, items, lostreports |
+| GET | `/api/claims` | staff | List claims with item, claimant, approver and report names. Optional `itemId`, `userId`, `approvedBy`. Newest first | claims, items, users (×2), lostreports |
+| GET | `/api/claims/{id}` | staff | One claim; 404 if missing | same |
+| POST | `/api/claims` | staff | Approve a claim, with the signed-in staff member as the approver. **One transaction:** insert the claim, set the item to `claimed`, close the linked report. 400 if the report isn't the claimant's, or the item/claimant doesn't exist; 409 if the item isn't `stored` | claims, items, lostreports |
+| PUT | `/api/claims/{id}` | staff | Change claimant, report or date (not the item or approver). If the report changes, the old one reopens and the new one closes | claims, lostreports |
+| DELETE | `/api/claims/{id}` | staff | Undo a claim. **One transaction:** delete it, set the item back to `stored`, reopen the linked report | claims, items, lostreports |
 
-\* Roles aren't enforced yet; the frontend's user/staff switch hides staff actions until login lands (roadmap Phase 3). `logged_by` is left NULL until then.
+**Role column:** _anyone_ needs no login, _any_ means any signed-in user, _staff_ means `staff` or `dev`, and _owner/staff_ means the report's own user or staff. The API enforces all of these.
 
 `Reclaim.Api.http` has a ready-to-send request for every endpoint.
 
@@ -173,6 +177,7 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 - Use Mantine components and theme colors (`akronBlue`, `akronGold`) instead of custom CSS. Custom CSS goes in a `*.module.css` next to its component.
 - Pages call the API through `api.js`, never `fetch` directly.
 - Hide staff-only actions with `isStaff` from `useAccount()`.
+- **Until the login page lands (roadmap Phase 3), API calls from the frontend return 401**: the API now requires a session, and the account switch doesn't create one.
 - Show failures with `notifications.show({ color: 'red', ... })`.
 
 - `frontend/README.md` is the unchanged Vite template README.
@@ -223,7 +228,7 @@ Everyone shares the `production` database, so writes are visible to the whole te
 | Insert/update/delete (users: lost reports; staff: everything) | Done for items, lost reports and claims (API) |
 | Search by name / location / category | Done (`GET /api/items`) |
 | Item-history join (status, claim date, approving staff, found location) | Done (`GET /api/items/{id}/history`, shown on the item detail page) |
-| Login (BCrypt) | Password check done (`POST /api/auth/login`); session/token, role enforcement and login page not started |
+| Login (BCrypt) | API done: BCrypt check, cookie session, roles enforced on every endpoint. Login page not started |
 | Smart Search (FuzzySharp scoring → MatchCandidates) | Not started (due Nov 13) |
 | Identity Verification (ItemSecretDetails, VerificationAttempts) | Not started (due Nov 27) |
 

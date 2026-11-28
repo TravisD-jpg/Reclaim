@@ -1,9 +1,11 @@
 using Dapper;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 
 namespace Reclaim.Api.Controllers;
 
+[AllowAnonymous]
 [ApiController]
 [Route("health")]
 public class HealthController(NpgsqlDataSource dataSource) : ControllerBase
