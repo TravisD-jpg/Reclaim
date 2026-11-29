@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Alert, Anchor, Button, Center, Grid, Group, Loader, Modal, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconArrowLeft, IconMapPin, IconPencil, IconTrash } from '@tabler/icons-react'
+import { IconArrowLeft, IconCircleCheck, IconMapPin, IconPencil, IconTrash } from '@tabler/icons-react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../api'
 import { useAuth } from '../auth/authContext'
+import { ApproveClaimModal } from '../components/ApproveClaimModal'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatDate, formatDateTime } from '../format'
 
@@ -15,10 +16,11 @@ export function ItemDetailPage() {
   const [history, setHistory] = useState(null)
   const [notFound, setNotFound] = useState(false)
   const [confirmOpen, confirm] = useDisclosure(false)
+  const [approveOpen, approve] = useDisclosure(false)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
 
-  useEffect(() => {
+  const loadHistory = useCallback(() => {
     api.get(`/items/${id}/history`)
       .then(setHistory)
       .catch((error) => {
@@ -26,6 +28,8 @@ export function ItemDetailPage() {
         notifications.show({ color: 'red', title: 'Could not load item', message: error.message })
       })
   }, [id])
+
+  useEffect(loadHistory, [loadHistory])
 
   async function deleteItem() {
     setDeleting(true)
@@ -56,11 +60,16 @@ export function ItemDetailPage() {
         </Group>
         {isStaff && (
           <Group gap="sm">
+            {history.status === 'stored' && (
+              <Button color="teal" leftSection={<IconCircleCheck size={16} />} onClick={approve.open}>Approve claim</Button>
+            )}
             <Button component={Link} to="edit" variant="default" leftSection={<IconPencil size={16} />}>Edit</Button>
             <Button color="red" variant="light" leftSection={<IconTrash size={16} />} onClick={confirm.open}>Delete</Button>
           </Group>
         )}
       </Group>
+
+      {isStaff && <ApproveClaimModal item={history} opened={approveOpen} onClose={approve.close} onApproved={loadHistory} />}
 
       <Modal opened={confirmOpen} onClose={confirm.close} title="Delete item?" centered>
         <Text size="sm">{history.name} will be removed from the catalog. This can't be undone.</Text>

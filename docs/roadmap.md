@@ -4,7 +4,7 @@ The ordered plan from now to final submission. Each checkbox is roughly one bloc
 
 Requirements come from [project-spec.md](project-spec.md).
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-11-29_
 
 ---
 
@@ -51,6 +51,7 @@ Needed before Identity Verification, because it depends on staff-only permission
 - [x] `POST /api/auth/login` with BCrypt password check (seed passwords switched from base64 to BCrypt)
 - [x] Session or token; the API enforces user vs. staff on every endpoint (cookie session)
 - [x] Login page; UI hides staff-only actions from regular users
+- [x] Claims UI for staff: **Approve claim** on stored items (pick the claimant and an optional lost report), plus a Claims page listing every claim with **Undo**. Phase 6 adds the verification step in front of Approve
 
 ## Phase 4 — Advanced Function 1: Smart Search (due **Nov 13**)
 - [ ] Write ~100 lost reports that describe known seeded items in the owner's own words (gives a test set with known answers)

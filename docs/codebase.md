@@ -4,7 +4,7 @@ A living description of the code as it is **right now**. Update this file in the
 
 The requirements live in [project-spec.md](project-spec.md). AI-use disclosure is tracked in [ai-usage.md](ai-usage.md).
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-11-29_
 
 ---
 
@@ -170,6 +170,7 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 | `src/layout/PageHeader.jsx` | Shared page title, description, and action buttons |
 | `src/pages/` | One component per route |
 | `src/components/StatusBadge.jsx` | Colored badge for item and lost report statuses |
+| `src/components/ApproveClaimModal.jsx` | Staff dialog that hands an item to its owner: searchable claimant (`GET /api/users`), then an optional link to one of that claimant's **open** lost reports, then `POST /api/claims`. The signed-in staff member is the approver |
 | `src/hooks/useLookups.js` | Loads categories and locations as Select options (`categoryOptions`, `locationOptions`) for filters and forms |
 | `src/format.js` | `formatDate` ("Mar 21, 2026") and `formatDateTime`; dates are parsed by parts so time zones can't shift the day |
 
@@ -186,11 +187,11 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 |---|---|---|---|
 | `/login` | `LoginPage` | signed out | Done. Email and password, posted to `POST /api/auth/login`. A wrong login shows the API's message in a red alert. On success, or if already signed in, goes to the page that sent you here (or the catalog) |
 | `/` | `CatalogPage` | everyone | Done. Search box (debounced 300 ms), category, building and status filters, all sent to `GET /api/items`. Shows `stored` items by default; table of 25 per page. Clicking a row opens its detail page. Staff see a **Log item** button |
-| `/items/:id` | `ItemDetailPage` | everyone | Done. Shows `GET /api/items/{id}/history`. Stored items show a **Pick up at** banner with the drop-off desk and a note to bring a UA ID. Item details (category, building and room, held at, date found, logged by) and its claim (date, claimant, approving staff, linked lost report). Claimant email and failed verification count show only for staff. Staff also get **Edit** and **Delete** (with a confirm dialog; the API's 409 message shows if the item has claims) |
+| `/items/:id` | `ItemDetailPage` | everyone | Done. Shows `GET /api/items/{id}/history`. Stored items show a **Pick up at** banner with the drop-off desk and a note to bring a UA ID. Item details (category, building and room, held at, date found, logged by) and its claim (date, claimant, approving staff, linked lost report). Claimant email and failed verification count show only for staff. Staff also get **Edit** and **Delete** (with a confirm dialog; the API's 409 message shows if the item has claims), and on stored items **Approve claim**, which opens `ApproveClaimModal` and reloads the page when it succeeds |
 | `/items/new`, `/items/:id/edit` | `ItemFormPage` | staff/dev (route guarded, buttons hidden) | Done. One form for both: name, description, category, building, held at (required; drop-off desks only), date found (native date input), status, photo URL. `POST` or `PUT /api/items`, then opens the item. Status offers only stored/disposed; `claimed` is set by the claims endpoints, so a claimed item's status is locked |
 | `/lost-reports` | `LostReportsPage` | everyone | Done. Table of reports from `GET /api/lost-reports`, newest first. Staff see every report with a "Reported by" column; everyone else sees only their own (the API filters them). **Report lost item** button for everyone |
 | `/lost-reports/new` | `LostReportFormPage` | everyone | Done. Name, description, category, last-seen building, date lost. `POST /api/lost-reports` as the signed-in user, then back to the list. Status starts `open` |
-| `/claims` | `ClaimsPage` | staff/dev (route guarded, nav link hidden) | Placeholder |
+| `/claims` | `ClaimsPage` | staff/dev (route guarded, nav link hidden) | Done. Table of every claim from `GET /api/claims`, newest first: item (links to its page), claimant, lost report (or "Walk-in"), approver, claim date. **Undo** asks for confirmation, then `DELETE /api/claims/{id}` puts the item back to stored and reopens its report |
 
 ---
 
