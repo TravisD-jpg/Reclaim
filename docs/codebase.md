@@ -20,11 +20,10 @@ Reclaim/
 │   └── data/                   raw source data (gitignored)
 ├── frontend/                   React 19 + Vite 8 single-page app
 ├── tests/Reclaim.Tests/        xUnit tests (Smart Search scoring and accuracy)
-├── tools/Reclaim.DataImport/   console app for importing the Kaggle CSV
 ├── docs/                       spec, roadmap, this file, AI-usage log, demo scripts
 ├── neon.ts                     Neon branch policy (applied with `neon deploy`)
 ├── package.json                Neon CLI config deps only (@neon/config, @neon/env)
-└── Reclaim.slnx                .NET solution (Api + Tests + DataImport)
+└── Reclaim.slnx                .NET solution (Api + Tests)
 ```
 
 Local-only files (gitignored):
@@ -36,7 +35,7 @@ Local-only files (gitignored):
 ```
 React (Vite dev server)  ──HTTP/JSON──▶  Reclaim.Api (ASP.NET Core)  ──Npgsql + Dapper──▶  PostgreSQL 18 on Neon
                                                                                                 ▲
-                                                 Reclaim.DataImport (CsvHelper + Dapper) ───────┘
+                                                      database/ SQL scripts (pgAdmin or psql) ──┘
 ```
 
 - The API is the only component the browser talks to. All SQL is hand-written and run through Dapper.
@@ -189,12 +188,6 @@ An item only becomes a candidate if its text similarity is at least 0.4 (24 of t
 
 ---
 
-## Data import tool (`tools/Reclaim.DataImport`)
-
-**Status:** `Console.WriteLine("Hello, World!")`. CsvHelper, Dapper and Npgsql are referenced. The raw CSV is expected under `database/data/`, which is gitignored.
-
----
-
 ## Frontend (`frontend/`)
 
 React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form state and validation), **React Router 8** (pages), and **Tabler icons**. Plain JavaScript, no TypeScript.
@@ -283,7 +276,7 @@ Report these in the next stage report.
 
 | Spec says | Code does | Why / action |
 |---|---|---|
-| Items loaded by C# CsvHelper import tool (Stage 3 §3.1) | Items loaded from hand-written `03_Items.sql` | Finish the import tool, or explain the change in the Stage 4 report |
+| Items loaded by C# CsvHelper import tool (Stage 3 §3.1) | Items loaded from `03_Items.sql`, built from the cleaned Kaggle rows; the unused import tool stub was removed on 2026-11-29 | The rows needed hand cleanup anyway (station → UA building mapping, invalid Feb 29 dates, distinct names), so a reviewed SQL seed was simpler and repeatable. Explain in the final report |
 | ~10,000 Kaggle records | 400 items seeded | Explain in Stage 4 if it stays this way |
 | Item data comes from the Kaggle dataset (Stage 3 §3) | Category, location and date come from Kaggle, but names and descriptions were rewritten (AI-assisted) because the originals were too generic to tell items apart | Generic names made the catalog unusable and would break Smart Search's text matching. Explain in the Stage 4 report |
 | `Users.role` is `user` or `staff` (Stage 3 schema) | Adds a third role, `dev` | A real deployment needs an admin role above staff to manage staff accounts and the system |
