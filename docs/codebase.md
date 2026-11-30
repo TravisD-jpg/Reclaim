@@ -102,7 +102,7 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 
 | Concern | Current state |
 |---|---|
-| Packages | Dapper, Npgsql, BCrypt.Net-Next, FuzzySharp, Swashbuckle, Microsoft.AspNetCore.OpenApi |
+| Packages | Dapper, Npgsql, BCrypt.Net-Next, FuzzySharp, Microsoft.AspNetCore.OpenApi (the OpenAPI document), Swashbuckle (only its Swagger UI, in Development) |
 | `Program.cs` | Loads `.env.local`, registers one `NpgsqlDataSource` singleton, cookie authentication, the `Staff` policy, controllers + OpenAPI. No CORS (Vite proxies `/api`) |
 | Auth | Login sets an HttpOnly, SameSite=Strict cookie (`reclaim_session`, 8 hours, sliding) holding the user's id, name, email and role. A fallback policy makes **every endpoint require a signed-in user** unless marked `[AllowAnonymous]` (only `/health/db`, `/api/auth/login` and OpenAPI). `[Authorize(Policy = Policies.Staff)]` allows `staff` and `dev`. No session returns 401 and the wrong role returns 403, never a redirect |
 | `Auth/CurrentUser.cs` | `User.GetUserId()` and `User.IsStaff()` for controllers, plus the `Policies.Staff` name |
@@ -134,7 +134,7 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | GET | `/api/items/{id}` | any | One item with its category and building names and its pickup desk; 404 if missing | items, categories, locations |
 | GET | `/api/items/{id}/history` | any | **The multi-table join.** Item details, category, found location, pickup desk, the staff who logged it, its claim (date, claimant, approving staff), the lost report behind the claim, and the failed verification count. Claimant email and failed count are `null` for non-staff. All `LEFT JOIN`s, so unclaimed items still return; 404 if missing | items, categories, locations, users (×3), claims, lostreports, verificationattempts |
 | POST | `/api/items` | staff | Create an item, with `logged_by` set to the signed-in staff member; returns 201 with the new item. Optional `secretDetails` (up to 10 strings, 255 characters each) are saved in the same transaction; a missing or null list leaves them unchanged. A stored item is then checked against every open report, and any report it would make the top 5 for is re-matched. `heldAtLocationId` is required. 400 on validation errors, a nonexistent category/location, or a pickup location that isn't a drop-off point | items, locations |
-| PUT | `/api/items/{id}` | staff | Replace an item's fields (same checks and matching as POST); 404 if missing | items, locations |
+| PUT | `/api/items/{id}` | staff | Replace an item's fields (same checks and matching as POST); 404 if missing, 409 if the change moves the status into or out of `claimed` (only the claims endpoints do that; POST refuses `claimed` with 400) | items, locations |
 | DELETE | `/api/items/{id}` | staff | Delete an item (its secret details cascade); 204, 404 if missing, 409 if it has claims or verification attempts | items |
 | GET | `/api/items/{id}/secret-details` | staff | The item's hidden details (`detailId`, `detailText`), for the edit form. **The only endpoint that returns them.** 404 if the item is missing | itemsecretdetails |
 | GET | `/api/items/{id}/verification?userId=` | staff | Where a claimant stands on an item: `detailCount`, `passed`, `recentFailures` (last 24 hours), `maxFailedAttempts`, `lockedUntil`. Never includes the details | itemsecretdetails, verificationattempts |
@@ -185,7 +185,7 @@ Compares a lost report with every `stored` item and scores each from 0 to 100:
 
 An item only becomes a candidate if its text similarity is at least 0.4 (24 of the 60 points) **and** its total is at least 55. Without the text floor, an unrelated item in the same building and category scored about 54 on location and date alone. The top 5 candidates are saved to `matchcandidates`.
 
-**Accuracy** (`SmartSearchAccuracyTests`, run on Neon 2026-11-29): for all 100 test reports in `08_SmartSearchReports.sql`, the right item ranks **first (100/100)**. Text alone ranks it first for 92/100; category, building and date fix the rest. The right item's score averages 89 (lowest 69) and beats the runner-up by 28 points on average. The smallest gap is 7 points, on "Soccer bag", which the owner reported at the wrong building.
+**Accuracy** (`SmartSearchAccuracyTests`, run on Neon 2026-11-29): for all 100 test reports in `08_SmartSearchReports.sql` (the test skips any whose item has since been claimed or disposed, and says how many), the right item ranks **first (100/100)**. Text alone ranks it first for 92/100; category, building and date fix the rest. The right item's score averages 89 (lowest 69) and beats the runner-up by 28 points on average. The smallest gap is 7 points, on "Soccer bag", which the owner reported at the wrong building.
 
 ---
 
@@ -222,8 +222,6 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 - Hide staff-only actions with `isStaff` from `useAuth()`, and wrap staff-only routes in `<RequireAuth staffOnly />`. This only tidies the UI; the API enforces the real rules.
 - Show failures with `notifications.show({ color: 'red', ... })`.
 
-- `frontend/README.md` is the unchanged Vite template README.
-
 ### Pages
 | Route | Page | Who | Status |
 |---|---|---|---|
@@ -244,7 +242,7 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 1. **Neon CLI:** `npm i -g neon`, then `neon login`.
 2. **Connection string:** from the repo root, run `neon link --project-id falling-term-25296710` (once per machine), then `neon env pull`. This writes `.env.local`.
 3. **Database** (only for a fresh branch; `production` is already loaded): run `database/tables/*.sql`, then `database/seed/*.sql`, each in filename order, over `DATABASE_URL_UNPOOLED` (pgAdmin 4 or `psql`).
-4. **API:** `dotnet run --project backend/Reclaim.Api --launch-profile http`, then open http://localhost:5102/health/db to check the connection. OpenAPI is at `/openapi/v1.json` in Development.
+4. **API:** `dotnet run --project backend/Reclaim.Api --launch-profile http`, then open http://localhost:5102/health/db to check the connection. In Development, OpenAPI is at `/openapi/v1.json` and Swagger UI at http://localhost:5102/swagger (log in with `POST /api/auth/login` there first).
 5. **Frontend:** `cd frontend && npm install && npm run dev`, then open http://localhost:5173. The API must be running too, since Vite forwards `/api` calls to it.
 
 6. **Tests:** `dotnet test tests/Reclaim.Tests`. `MatchScorerTests` and `IdentityVerifierTests` need nothing. `SmartSearchAccuracyTests` and `SecretDetailsAccessTests` read Neon through `.env.local` (read-only) and pass without checking anything when `DATABASE_URL` isn't set.

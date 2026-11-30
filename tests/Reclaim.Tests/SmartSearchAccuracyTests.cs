@@ -9,7 +9,8 @@ using Xunit.Abstractions;
 namespace Reclaim.Tests;
 
 // Runs Smart Search over the 100 test reports in 08_SmartSearchReports.sql and reports how often
-// the right item ranks first and how often it makes the saved top 5. Needs DATABASE_URL (.env.local).
+// the right item ranks first and how often it makes the saved top 5. Reports whose item has since been
+// claimed or disposed are skipped, since Smart Search only offers stored items. Needs DATABASE_URL (.env.local).
 public partial class SmartSearchAccuracyTests(ITestOutputHelper output)
 {
     private record Row(int Id, string Name, string? Description, int? CategoryId, int? LocationId, DateOnly? Date);
@@ -39,9 +40,11 @@ public partial class SmartSearchAccuracyTests(ITestOutputHelper output)
         var candidates = items.Select(item => (item.Id, ToInput(item))).ToList();
 
         var answerKey = ReadAnswerKey();
+        Assert.Equal(100, answerKey.Count);
+        var stillStored = answerKey.Where(answer => itemIds.ContainsKey(answer.ExpectedItem)).ToList();
         var top1 = 0;
         var top5 = 0;
-        foreach (var answer in answerKey)
+        foreach (var answer in stillStored)
         {
             var report = await connection.QuerySingleAsync<Row>(
                 """
@@ -62,9 +65,9 @@ public partial class SmartSearchAccuracyTests(ITestOutputHelper output)
             }
         }
 
-        output.WriteLine($"Top-1: {top1}/{answerKey.Count}, top-5: {top5}/{answerKey.Count}");
-        Assert.Equal(100, answerKey.Count);
-        Assert.True(top5 >= 90, $"Only {top5} of 100 test reports had their item in the top 5.");
+        output.WriteLine($"Top-1: {top1}/{stillStored.Count}, top-5: {top5}/{stillStored.Count} " +
+                         $"({answerKey.Count - stillStored.Count} skipped, item no longer stored)");
+        Assert.True(top5 >= stillStored.Count * 0.9, $"Only {top5} of {stillStored.Count} test reports had their item in the top 5.");
     }
 
     private static MatchInput ToInput(Row row) =>

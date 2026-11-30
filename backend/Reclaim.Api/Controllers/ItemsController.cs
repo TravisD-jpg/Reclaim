@@ -12,6 +12,8 @@ namespace Reclaim.Api.Controllers;
 [Route("api/items")]
 public class ItemsController(NpgsqlDataSource dataSource, MatchService matchService) : ControllerBase
 {
+    private const string ClaimedByClaimsOnly = "An item becomes claimed only by approving a claim, and goes back to stored by undoing it.";
+
     // Shared by every read so items always come back with their category, building and pickup desk.
     private const string SelectItems = """
         SELECT i.item_id, i.name, i.description,
@@ -91,9 +93,15 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
     [HttpPost]
     public async Task<ActionResult<Item>> Create(ItemRequest request)
     {
+        if (request.Status == "claimed")
+        {
+            return BadRequest(ClaimedByClaimsOnly);
+        }
         await using var connection = await dataSource.OpenConnectionAsync();
         if (!await IsDropoffPoint(connection, request.HeldAtLocationId))
+        {
             return BadRequest("Items must be held at a drop-off point.");
+        }
         try
         {
             await using var transaction = await connection.BeginTransactionAsync();
@@ -123,11 +131,23 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
     {
         await using var connection = await dataSource.OpenConnectionAsync();
         if (!await IsDropoffPoint(connection, request.HeldAtLocationId))
+        {
             return BadRequest("Items must be held at a drop-off point.");
+        }
         try
         {
             await using var transaction = await connection.BeginTransactionAsync();
-            var updated = await connection.ExecuteAsync(
+            var currentStatus = await connection.ExecuteScalarAsync<string?>(
+                "SELECT status FROM items WHERE item_id = @Id FOR UPDATE", new { Id = id }, transaction);
+            if (currentStatus == null)
+            {
+                return NotFound();
+            }
+            if ((currentStatus == "claimed") != (request.Status == "claimed"))
+            {
+                return Conflict(ClaimedByClaimsOnly);
+            }
+            await connection.ExecuteAsync(
                 """
                 UPDATE items
                 SET name = @Name, description = @Description, category_id = @CategoryId,
@@ -138,10 +158,6 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
                 new { Id = id, request.Name, request.Description, request.CategoryId,
                       request.FoundLocationId, request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl },
                 transaction);
-            if (updated == 0)
-            {
-                return NotFound();
-            }
             await SaveSecretDetails(connection, transaction, id, request.SecretDetails);
             await transaction.CommitAsync();
             await matchService.MatchItemAsync(id);

@@ -53,6 +53,8 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi().AllowAnonymous();
+    // Swagger UI at /swagger for trying endpoints by hand. Log in with POST /api/auth/login first.
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Reclaim API"));
 }
 
 app.UseHttpsRedirection();

@@ -77,7 +77,7 @@ Needed before Identity Verification, because it depends on staff-only permission
 - [x] Unit tests for the verification rules: answer checking, lockout after repeated failures, and secret details never returned to regular users
 
 ## Phase 7 — Polish and final demo (due **Nov 30**)
-- [ ] Bug fixes, UI cleanup, readability pass on all code
+- [x] Bug fixes, UI cleanup, readability pass on all code
 - [x] ~~_If time:_ replace base64 passwords with BCrypt hashes (seed and login)~~ Done early, in Phase 3
 - [ ] Slides and a 10–15 minute demo script covering basic functions and both advanced functions
 - [ ] Rehearse against the time limit
