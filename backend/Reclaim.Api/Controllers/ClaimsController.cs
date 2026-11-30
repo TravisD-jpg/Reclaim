@@ -57,7 +57,7 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
 
-        var error = await Validate(connection, transaction, request);
+        var error = await Validate(connection, transaction, request.ItemId!.Value, request);
         if (error != null)
         {
             return BadRequest(error);
@@ -116,7 +116,7 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
             return NotFound();
         }
 
-        var error = await Validate(connection, transaction, changes);
+        var error = await Validate(connection, transaction, current.ItemId, changes);
         if (error != null)
         {
             return BadRequest(error);
@@ -173,8 +173,9 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
         return NoContent();
     }
 
-    // A rule the schema can't express: a linked report must be the claimant's own.
-    private static async Task<string?> Validate(NpgsqlConnection connection, NpgsqlTransaction transaction, ClaimChanges claim)
+    // Rules the schema can't express: a linked report must be the claimant's own, and if the item has
+    // hidden details the claimant must have passed Identity Verification for it.
+    private static async Task<string?> Validate(NpgsqlConnection connection, NpgsqlTransaction transaction, int itemId, ClaimChanges claim)
     {
         if (claim.ReportId != null)
         {
@@ -184,6 +185,18 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
             {
                 return "The lost report must exist and belong to the claimant.";
             }
+        }
+
+        var needsVerification = await connection.ExecuteScalarAsync<bool>(
+            """
+            SELECT EXISTS (SELECT 1 FROM itemsecretdetails WHERE item_id = @ItemId)
+               AND NOT EXISTS (SELECT 1 FROM verificationattempts WHERE item_id = @ItemId AND user_id = @UserId AND passed)
+            """,
+            new { ItemId = itemId, claim.UserId },
+            transaction);
+        if (needsVerification)
+        {
+            return "The claimant must pass identity verification for this item first.";
         }
 
         return null;

@@ -9,6 +9,7 @@ import { LoginPage } from './pages/LoginPage'
 import { LostReportDetailPage } from './pages/LostReportDetailPage'
 import { LostReportFormPage } from './pages/LostReportFormPage'
 import { LostReportsPage } from './pages/LostReportsPage'
+import { VerificationPage } from './pages/VerificationPage'
 
 function App() {
   return (
@@ -25,6 +26,7 @@ function App() {
             <Route path="items/new" element={<ItemFormPage />} />
             <Route path="items/:id/edit" element={<ItemFormPage />} />
             <Route path="claims" element={<ClaimsPage />} />
+            <Route path="verification" element={<VerificationPage />} />
           </Route>
         </Route>
       </Route>

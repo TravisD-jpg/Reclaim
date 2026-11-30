@@ -22,6 +22,7 @@ export function AppLayout() {
                 <NavLink to="/" end className={classes.link}>Catalog</NavLink>
                 <NavLink to="/lost-reports" className={classes.link}>Lost Reports</NavLink>
                 {isStaff && <NavLink to="/claims" className={classes.link}>Claims</NavLink>}
+                {isStaff && <NavLink to="/verification" className={classes.link}>Verification</NavLink>}
               </Group>
             </Group>
             <UserMenu />

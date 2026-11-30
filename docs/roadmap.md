@@ -68,13 +68,13 @@ Needed before Identity Verification, because it depends on staff-only permission
 ## Phase 5 — Stage 5 progress report (due **Nov 25**) ✅
 - [x] Current status, real data summary, and how Smart Search is implemented
 
-## Phase 6 — Advanced Function 2: Identity Verification (due **Nov 27**)
-- [ ] Staff add or edit secret details when logging an item; never returned to non-staff users
-- [ ] Claim flow: the claimant answers questions and the server checks the answers
-- [ ] Log every attempt in `VerificationAttempts`, and lock out after repeated failures
-- [ ] Staff view of failed attempts per item and per user
-- [ ] On pass: staff approves, `Claims` row created, item status set to `claimed`
-- [ ] Unit tests for the verification rules: answer checking, lockout after repeated failures, and secret details never returned to regular users
+## Phase 6 — Advanced Function 2: Identity Verification (due **Nov 27**) ✅
+- [x] Staff add or edit secret details when logging an item; never returned to non-staff users
+- [x] Claim flow: the claimant answers questions and the server checks the answers
+- [x] Log every attempt in `VerificationAttempts`, and lock out after repeated failures
+- [x] Staff view of failed attempts per item and per user
+- [x] On pass: staff approves, `Claims` row created, item status set to `claimed`
+- [x] Unit tests for the verification rules: answer checking, lockout after repeated failures, and secret details never returned to regular users
 
 ## Phase 7 — Polish and final demo (due **Nov 30**)
 - [ ] Bug fixes, UI cleanup, readability pass on all code

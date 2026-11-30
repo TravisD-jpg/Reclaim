@@ -96,6 +96,7 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
             return BadRequest("Items must be held at a drop-off point.");
         try
         {
+            await using var transaction = await connection.BeginTransactionAsync();
             var id = await connection.ExecuteScalarAsync<int>(
                 """
                 INSERT INTO items (name, description, category_id, found_location_id, held_at_location_id, date_found, status, photo_url, logged_by)
@@ -103,7 +104,10 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
                 RETURNING item_id
                 """,
                 new { request.Name, request.Description, request.CategoryId, request.FoundLocationId,
-                      request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl, LoggedBy = User.GetUserId() });
+                      request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl, LoggedBy = User.GetUserId() },
+                transaction);
+            await SaveSecretDetails(connection, transaction, id, request.SecretDetails);
+            await transaction.CommitAsync();
             await matchService.MatchItemAsync(id);
             return CreatedAtAction(nameof(GetById), new { id }, await FindItem(connection, id));
         }
@@ -122,6 +126,7 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
             return BadRequest("Items must be held at a drop-off point.");
         try
         {
+            await using var transaction = await connection.BeginTransactionAsync();
             var updated = await connection.ExecuteAsync(
                 """
                 UPDATE items
@@ -131,11 +136,14 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
                 WHERE item_id = @Id
                 """,
                 new { Id = id, request.Name, request.Description, request.CategoryId,
-                      request.FoundLocationId, request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl });
+                      request.FoundLocationId, request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl },
+                transaction);
             if (updated == 0)
             {
                 return NotFound();
             }
+            await SaveSecretDetails(connection, transaction, id, request.SecretDetails);
+            await transaction.CommitAsync();
             await matchService.MatchItemAsync(id);
             return (await FindItem(connection, id))!;
         }
@@ -159,6 +167,39 @@ public class ItemsController(NpgsqlDataSource dataSource, MatchService matchServ
         {
             return Conflict("This item has claims or verification attempts and can't be deleted.");
         }
+    }
+
+    // Hidden details only the owner would know. Staff only: regular users never see these.
+    [Authorize(Policy = Policies.Staff)]
+    [HttpGet("{id:int}/secret-details")]
+    public async Task<ActionResult<IEnumerable<SecretDetail>>> GetSecretDetails(int id)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        var exists = await connection.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM items WHERE item_id = @Id)", new { Id = id });
+        if (!exists)
+        {
+            return NotFound();
+        }
+        var details = await connection.QueryAsync<SecretDetail>(
+            "SELECT detail_id, detail_text FROM itemsecretdetails WHERE item_id = @Id ORDER BY detail_id", new { Id = id });
+        return details.ToList();
+    }
+
+    // Replaces the item's hidden details with the given list. A null list leaves them unchanged.
+    private static async Task SaveSecretDetails(NpgsqlConnection connection, NpgsqlTransaction transaction, int itemId, List<string>? details)
+    {
+        if (details == null)
+        {
+            return;
+        }
+        await connection.ExecuteAsync(
+            "DELETE FROM itemsecretdetails WHERE item_id = @ItemId", new { ItemId = itemId }, transaction);
+        await connection.ExecuteAsync(
+            "INSERT INTO itemsecretdetails (item_id, detail_text) VALUES (@ItemId, @DetailText)",
+            details.Select(text => text.Trim()).Where(text => text.Length > 0)
+                .Select(text => new { ItemId = itemId, DetailText = text }),
+            transaction);
     }
 
     private static Task<bool> IsDropoffPoint(NpgsqlConnection connection, int? locationId) =>

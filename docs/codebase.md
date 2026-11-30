@@ -54,6 +54,8 @@ The files are numbered `01_Users.sql` … `09_MatchCandidates.sql` in foreign-ke
 
 `00_Timezone.sql` runs first and sets the database's time zone to `America/New_York`, so timestamps are Akron time. Neon's pooled connections can keep UTC, so **API inserts that default to "now" use `CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York'` explicitly** (see `POST /api/claims`). Applied to Neon on 2026-10-24.
 
+`VerificationAttempts` is an audit log, so it does **not** cascade: an item with attempts can't be deleted.
+
 `MatchCandidates` rows are generated data, so both of its foreign keys use `ON DELETE CASCADE`: deleting a report or an item removes its saved matches.
 
 Table names are unquoted, so Postgres stores them in lowercase (`items`, `lostreports`, …). **Never double-quote identifiers in SQL or Dapper queries**: `"Items"` refers to a different, nonexistent table.
@@ -104,9 +106,11 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | `Program.cs` | Loads `.env.local`, registers one `NpgsqlDataSource` singleton, cookie authentication, the `Staff` policy, controllers + OpenAPI. No CORS (Vite proxies `/api`) |
 | Auth | Login sets an HttpOnly, SameSite=Strict cookie (`reclaim_session`, 8 hours, sliding) holding the user's id, name, email and role. A fallback policy makes **every endpoint require a signed-in user** unless marked `[AllowAnonymous]` (only `/health/db`, `/api/auth/login` and OpenAPI). `[Authorize(Policy = Policies.Staff)]` allows `staff` and `dev`. No session returns 401 and the wrong role returns 403, never a redirect |
 | `Auth/CurrentUser.cs` | `User.GetUserId()` and `User.IsStaff()` for controllers, plus the `Policies.Staff` name |
+| `public partial class Program` | Declared at the end of `Program.cs` so the integration tests can start the API with `WebApplicationFactory<Program>` |
 | `EnvFile.cs` | Walks up from the working directory to the nearest `.env.local` and loads it into environment variables. Never overrides variables that are already set |
 | `Matching/MatchScorer.cs` | Smart Search's scoring algorithm (see below). Pure functions with no database access, so it is unit tested directly |
 | `Matching/MatchService.cs` | Runs the scorer against the database and rewrites a report's `matchcandidates` rows (delete, then insert the top 5, in one transaction). Registered as a singleton |
+| `Verification/IdentityVerifier.cs` | Identity Verification's answer check and lockout rule (see below). Pure functions, unit tested directly |
 | `Data/DatabaseUrl.cs` | Converts Neon's `postgresql://` URL to an Npgsql connection string (SSL required, plus channel binding when the URL asks for it) |
 | Connection string | `DATABASE_URL` from `.env.local` or the environment. The API won't start without it. Never put it in `appsettings.json` |
 | Ports | http://localhost:5102, https://localhost:7209 |
@@ -128,10 +132,14 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | GET | `/api/locations` | any | All locations, sorted by building (for dropdowns) | locations |
 | GET | `/api/items` | any | Search items. Optional `search` (partial match on name or description), `categoryId`, `locationId`, `status`. Newest first | items, categories, locations |
 | GET | `/api/items/{id}` | any | One item with its category and building names and its pickup desk; 404 if missing | items, categories, locations |
-| GET | `/api/items/{id}/history` | staff | **The multi-table join.** Item details, category, found location, pickup desk, the staff who logged it, its claim (date, claimant, approving staff), the lost report behind the claim, and the failed verification count. Claimant email and failed count are `null` for non-staff. All `LEFT JOIN`s, so unclaimed items still return; 404 if missing | items, categories, locations, users (×3), claims, lostreports, verificationattempts |
-| POST | `/api/items` | staff | Create an item, with `logged_by` set to the signed-in staff member; returns 201 with the new item. A stored item is then checked against every open report, and any report it would make the top 5 for is re-matched. `heldAtLocationId` is required. 400 on validation errors, a nonexistent category/location, or a pickup location that isn't a drop-off point | items, locations |
+| GET | `/api/items/{id}/history` | any | **The multi-table join.** Item details, category, found location, pickup desk, the staff who logged it, its claim (date, claimant, approving staff), the lost report behind the claim, and the failed verification count. Claimant email and failed count are `null` for non-staff. All `LEFT JOIN`s, so unclaimed items still return; 404 if missing | items, categories, locations, users (×3), claims, lostreports, verificationattempts |
+| POST | `/api/items` | staff | Create an item, with `logged_by` set to the signed-in staff member; returns 201 with the new item. Optional `secretDetails` (up to 10 strings, 255 characters each) are saved in the same transaction; a missing or null list leaves them unchanged. A stored item is then checked against every open report, and any report it would make the top 5 for is re-matched. `heldAtLocationId` is required. 400 on validation errors, a nonexistent category/location, or a pickup location that isn't a drop-off point | items, locations |
 | PUT | `/api/items/{id}` | staff | Replace an item's fields (same checks and matching as POST); 404 if missing | items, locations |
 | DELETE | `/api/items/{id}` | staff | Delete an item (its secret details cascade); 204, 404 if missing, 409 if it has claims or verification attempts | items |
+| GET | `/api/items/{id}/secret-details` | staff | The item's hidden details (`detailId`, `detailText`), for the edit form. **The only endpoint that returns them.** 404 if the item is missing | itemsecretdetails |
+| GET | `/api/items/{id}/verification?userId=` | staff | Where a claimant stands on an item: `detailCount`, `passed`, `recentFailures` (last 24 hours), `maxFailedAttempts`, `lockedUntil`. Never includes the details | itemsecretdetails, verificationattempts |
+| POST | `/api/items/{id}/verification` | staff | Check a claimant's answer (`userId`, `answer` up to 300 characters). Logs the attempt and returns the new status. 400 if the item has no details or the claimant doesn't exist, 409 if the item isn't `stored`, 423 if the claimant is locked out | items, itemsecretdetails, verificationattempts, users |
+| GET | `/api/verification-attempts` | staff | Every attempt with item, claimant name and email, time and result. Optional `itemId`, `userId`, `passed`. Newest first | verificationattempts, items, users |
 
 | GET | `/api/users` | staff | All accounts (id, name, email, role), devs then staff then students. Never returns `password_hash` | users |
 | POST | `/api/auth/login` | anyone | Checks `email` (case-insensitive) and `password` against the BCrypt hash. Sets the session cookie and returns the account (id, name, email, role), or 401 "Incorrect email or password." for an unknown email or a wrong password alike | users |
@@ -148,13 +156,22 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 
 | GET | `/api/claims` | staff | List claims with item, claimant, approver and report names. Optional `itemId`, `userId`, `approvedBy`. Newest first | claims, items, users (×2), lostreports |
 | GET | `/api/claims/{id}` | staff | One claim; 404 if missing | same |
-| POST | `/api/claims` | staff | Approve a claim, with the signed-in staff member as the approver. **One transaction:** insert the claim, set the item to `claimed`, close the linked report. 400 if the report isn't the claimant's, or the item/claimant doesn't exist; 409 if the item isn't `stored` | claims, items, lostreports |
-| PUT | `/api/claims/{id}` | staff | Change claimant, report or date (not the item or approver). If the report changes, the old one reopens and the new one closes | claims, lostreports |
+| POST | `/api/claims` | staff | Approve a claim, with the signed-in staff member as the approver. **One transaction:** insert the claim, set the item to `claimed`, close the linked report. 400 if the report isn't the claimant's, the claimant hasn't passed verification for an item with hidden details, or the item/claimant doesn't exist; 409 if the item isn't `stored` | claims, items, lostreports |
+| PUT | `/api/claims/{id}` | staff | Change claimant, report or date (not the item or approver). A new claimant must have passed verification, as in POST. If the report changes, the old one reopens and the new one closes | claims, lostreports |
 | DELETE | `/api/claims/{id}` | staff | Undo a claim. **One transaction:** delete it, set the item back to `stored`, reopen the linked report | claims, items, lostreports |
 
 **Role column:** _anyone_ needs no login, _any_ means any signed-in user, _staff_ means `staff` or `dev`, and _owner/staff_ means the report's own user or staff. The API enforces all of these.
 
 `Reclaim.Api.http` has a ready-to-send request for every endpoint.
+
+### Identity Verification (`Verification/`)
+Staff record **hidden details** when they log or edit an item (e.g. `Initials "JM" on tag`). At the desk, staff ask the claimant what makes the item theirs and type the answer in; the server checks it. Staff never see the details in the claim dialog, so they can't lead the claimant.
+
+- **Answer check** (`IdentityVerifier.Check`): each detail is reduced to its **key words**: lowercased, punctuation and stop words removed, plurals trimmed, and any word already in the item's public name or description dropped (so "luggage tag" can't be guessed from the catalog). A detail counts as identified when the answer mentions at least half its key words. Words match exactly, with small typos (FuzzySharp `Ratio` ≥ 80), or as part of a longer word ("comb" in "haircomb"). The claimant passes by identifying at least half the item's details, rounded up.
+- **Lockout** (`IdentityVerifier.LockedUntil`): 3 failed attempts for the same item and claimant within 24 hours lock that claimant out of that item until 24 hours after the oldest of those failures. A pass ends the lockout question for good.
+- **Logging:** every check inserts a `verificationattempts` row (Akron time). A locked-out claimant's request is refused with 423 and isn't logged.
+- **Claims:** `POST /api/claims` (and a claimant change in `PUT`) is refused with 400 unless the claimant has a passed attempt for the item, when the item has hidden details. Items without details can still be approved; the dialog tells staff to confirm ownership another way.
+- **Privacy:** hidden details only leave the API through the staff-only `GET /api/items/{id}/secret-details`. `SecretDetailsAccessTests` starts the real API and checks that a student gets 403 there and that the detail text appears in none of the item responses a student can reach.
 
 ### Smart Search (`Matching/`)
 Compares a lost report with every `stored` item and scores each from 0 to 100:
@@ -190,12 +207,12 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 | `src/theme.js` | UA navy (`akronBlue`, #041E42) and gold (`akronGold`, #A89968) as Mantine colors; navy is the primary color |
 | `src/api.js` | `api.get/post/put/delete(path, body)`. Prefixes `/api`, sends JSON, and throws an `Error` with a readable message from the API's validation or plain-text errors. Any 401 calls the handler set with `onUnauthorized`, which signs the user out |
 | `src/auth/` | `AuthProvider` asks `GET /api/auth/me` who is signed in on load (the session is an HttpOnly cookie, so the browser can't read it) and clears the account on any 401. `useAuth()` returns `{ account, isStaff, loading, login, logout }`. `RequireAuth` sends signed-out visitors to `/login` (remembering the page they wanted) and, with `staffOnly`, sends non-staff to the catalog. `UserMenu` is the header's role badge and name, with the email and **Log out** in its dropdown |
-| `src/layout/AppLayout.jsx` | Navy header with gold underline: logo, nav links (Claims shows only for staff/dev), user menu. Pages render in a gray content area |
+| `src/layout/AppLayout.jsx` | Navy header with gold underline: logo, nav links (Claims and Verification show only for staff/dev), user menu. Pages render in a gray content area |
 | `src/layout/PageHeader.jsx` | Shared page title, description, and action buttons |
 | `src/pages/` | One component per route |
 | `src/components/StatusBadge.jsx` | Colored badge for item and lost report statuses |
 | `src/components/DetailSection.jsx` | `Section` (titled card) and `Field` (label over a value), shared by the item and lost report detail pages |
-| `src/components/ApproveClaimModal.jsx` | Staff dialog that hands an item to its owner: searchable claimant (`GET /api/users`), then an optional link to one of that claimant's **open** lost reports, then `POST /api/claims`. The signed-in staff member is the approver |
+| `src/components/ApproveClaimModal.jsx` | Staff dialog that hands an item to its owner: searchable claimant (`GET /api/users`), an optional link to one of that claimant's **open** lost reports, then the **identity check** from `GET /api/items/{id}/verification`. If the item has hidden details, staff type the claimant's answer and **Check answer** posts it; **Approve claim** stays disabled until it passes. Shows attempts used, a lockout alert with the time it lifts, or a note when the item has no details. Then `POST /api/claims`, with the signed-in staff member as the approver |
 | `src/hooks/useLookups.js` | Loads categories and locations as Select options (`categoryOptions`, `locationOptions`) for filters and forms |
 | `src/format.js` | `formatDate` ("Mar 21, 2026") and `formatDateTime`; dates are parsed by parts so time zones can't shift the day |
 
@@ -212,12 +229,13 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 |---|---|---|---|
 | `/login` | `LoginPage` | signed out | Done. Email and password, posted to `POST /api/auth/login`. A wrong login shows the API's message in a red alert. On success, or if already signed in, goes to the page that sent you here (or the catalog) |
 | `/` | `CatalogPage` | everyone | Done. Search box (debounced 300 ms), category, building and status filters, all sent to `GET /api/items`. Shows `stored` items by default; table of 25 per page. Clicking a row opens its detail page. Staff see a **Log item** button |
-| `/items/:id` | `ItemDetailPage` | everyone | Done. Shows `GET /api/items/{id}/history`. Stored items show a **Pick up at** banner with the drop-off desk and a note to bring a UA ID. Item details (category, building and room, held at, date found, logged by) and its claim (date, claimant, approving staff, linked lost report). Claimant email and failed verification count show only for staff. Staff also get **Edit** and **Delete** (with a confirm dialog; the API's 409 message shows if the item has claims), and on stored items **Approve claim**, which opens `ApproveClaimModal` and reloads the page when it succeeds |
-| `/items/new`, `/items/:id/edit` | `ItemFormPage` | staff/dev (route guarded, buttons hidden) | Done. One form for both: name, description, category, building, held at (required; drop-off desks only), date found (native date input), status, photo URL. `POST` or `PUT /api/items`, then opens the item. Status offers only stored/disposed; `claimed` is set by the claims endpoints, so a claimed item's status is locked |
+| `/items/:id` | `ItemDetailPage` | everyone | Done. Shows `GET /api/items/{id}/history`. Stored items show a **Pick up at** banner with the drop-off desk and a note to bring a UA ID. Item details (category, building and room, held at, date found, logged by) and its claim (date, claimant, approving staff, linked lost report). Claimant email and failed verification count show only for staff; the count links to the Verification page filtered to this item. Staff also get **Edit** and **Delete** (with a confirm dialog; the API's 409 message shows if the item has claims), and on stored items **Approve claim**, which opens `ApproveClaimModal` and reloads the page when it succeeds |
+| `/items/new`, `/items/:id/edit` | `ItemFormPage` | staff/dev (route guarded, buttons hidden) | Done. One form for both: name, description, category, building, held at (required; drop-off desks only), date found (native date input), status, photo URL, and **Hidden details** (add/remove rows, up to 10; loaded from `GET /api/items/{id}/secret-details` when editing). `POST` or `PUT /api/items`, then opens the item. Status offers only stored/disposed; `claimed` is set by the claims endpoints, so a claimed item's status is locked |
 | `/lost-reports` | `LostReportsPage` | everyone | Done. Table of reports from `GET /api/lost-reports`, newest first. Staff see every report with a "Reported by" column; everyone else sees only their own (the API filters them). Clicking a row opens the report. **Report lost item** button for everyone |
 | `/lost-reports/new` | `LostReportFormPage` | everyone | Done. Name, description, category, last-seen building, date lost. `POST /api/lost-reports` as the signed-in user, then opens the new report so its matches show right away. Status starts `open` |
 | `/lost-reports/:id` | `LostReportDetailPage` | owner/staff (the API returns 403 otherwise) | Done. The report's details beside **Possible matches** from `GET /api/lost-reports/{id}/matches`: item, found at, date found, and a score badge (teal 80+, gold 65+, gray below). Clicking a match opens the item. Open reports get **Search again** (`POST .../matches`) |
 | `/claims` | `ClaimsPage` | staff/dev (route guarded, nav link hidden) | Done. Table of every claim from `GET /api/claims`, newest first: item (links to its page), claimant, lost report (or "Walk-in"), approver, claim date. **Undo** asks for confirmation, then `DELETE /api/claims/{id}` puts the item back to stored and reopens its report |
+| `/verification` | `VerificationPage` | staff/dev (route guarded, nav link hidden) | Done. Verification attempts from `GET /api/verification-attempts`: time, item (links to it), claimant and email, Passed/Failed badge. Filters: result (Failed by default, Passed, All), claimant, and item via `?itemId=` (shown as a removable chip) |
 
 ---
 
@@ -229,7 +247,7 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 4. **API:** `dotnet run --project backend/Reclaim.Api --launch-profile http`, then open http://localhost:5102/health/db to check the connection. OpenAPI is at `/openapi/v1.json` in Development.
 5. **Frontend:** `cd frontend && npm install && npm run dev`, then open http://localhost:5173. The API must be running too, since Vite forwards `/api` calls to it.
 
-6. **Tests:** `dotnet test tests/Reclaim.Tests`. The scorer's unit tests need nothing. The Smart Search accuracy test reads Neon through `.env.local`; without `DATABASE_URL` it passes with a "Skipped" note.
+6. **Tests:** `dotnet test tests/Reclaim.Tests`. `MatchScorerTests` and `IdentityVerifierTests` need nothing. `SmartSearchAccuracyTests` and `SecretDetailsAccessTests` read Neon through `.env.local` (read-only) and pass without checking anything when `DATABASE_URL` isn't set.
 
 _These steps become the Stage 7 setup instructions, so keep them accurate._
 
@@ -260,7 +278,7 @@ Everyone shares the `production` database, so writes are visible to the whole te
 | Item-history join (status, claim date, approving staff, found location) | Done (`GET /api/items/{id}/history`, shown on the item detail page) |
 | Login (BCrypt) | Done: BCrypt check, cookie session, roles enforced on every endpoint, login page and guarded routes |
 | Smart Search (FuzzySharp scoring → MatchCandidates) | Done: scoring, matches saved on report and item writes, matches view, unit tests; right item ranked first for 100/100 test reports |
-| Identity Verification (ItemSecretDetails, VerificationAttempts) | Not started (due Nov 27) |
+| Identity Verification (ItemSecretDetails, VerificationAttempts) | Done: hidden details on the item form, answer check and lockout, attempt log and staff Verification page, claims require a pass, unit and access tests |
 
 ## Deviations from spec
 Report these in the next stage report.

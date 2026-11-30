@@ -19,7 +19,7 @@ public record Item(
 
 public record ItemSearch(string? Search, int? CategoryId, int? LocationId, string? Status);
 
-public class ItemRequest
+public class ItemRequest : IValidatableObject
 {
     [Required, MaxLength(100)]
     public string Name { get; init; } = "";
@@ -41,4 +41,16 @@ public class ItemRequest
 
     [MaxLength(255)]
     public string? PhotoUrl { get; init; }
+
+    // Hidden details for Identity Verification. Null leaves the saved ones unchanged.
+    [MaxLength(10, ErrorMessage = "An item can have at most 10 hidden details.")]
+    public List<string>? SecretDetails { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (SecretDetails?.Any(detail => detail.Length > 255) == true)
+        {
+            yield return new ValidationResult("Each hidden detail must be 255 characters or fewer.", [nameof(SecretDetails)]);
+        }
+    }
 }

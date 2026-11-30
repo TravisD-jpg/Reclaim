@@ -115,9 +115,10 @@ export function ItemDetailPage() {
               </Stack>
             )}
             {isStaff && (
-              <Text size="sm" c={history.failedAttempts > 0 ? 'red' : 'dimmed'} mt="md">
+              <Anchor component={Link} to={`/verification?itemId=${history.itemId}`} size="sm" mt="md" display="block"
+                c={history.failedAttempts > 0 ? 'red' : 'dimmed'}>
                 {history.failedAttempts} failed verification attempt{history.failedAttempts === 1 ? '' : 's'}
-              </Text>
+              </Anchor>
             )}
           </Section>
         </Grid.Col>

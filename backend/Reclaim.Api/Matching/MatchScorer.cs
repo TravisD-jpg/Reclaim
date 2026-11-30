@@ -27,7 +27,7 @@ public static class MatchScorer
     private static readonly HashSet<string> StopWords =
     [
         "a", "an", "and", "are", "at", "by", "for", "from", "has", "have", "i", "in", "inside", "is", "it",
-        "its", "left", "lost", "me", "my", "of", "on", "one", "ones", "or", "some", "that", "the", "them",
+        "its", "lost", "me", "my", "of", "on", "one", "ones", "or", "some", "that", "the", "them",
         "there", "think", "to", "was", "with",
     ];
 

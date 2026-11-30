@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Button, Center, Grid, Group, Loader, Paper, Select, Textarea, TextInput } from '@mantine/core'
+import { ActionIcon, Button, Center, Grid, Group, Loader, Paper, Select, Stack, Text, Textarea, TextInput, Title } from '@mantine/core'
 import { useForm } from '@mantine/form'
 import { notifications } from '@mantine/notifications'
+import { IconLock, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useNavigate, useParams } from 'react-router'
 import { api } from '../api'
 import { useLookups } from '../hooks/useLookups'
@@ -13,10 +14,10 @@ const statusOptions = [
   { value: 'disposed', label: 'Disposed' },
 ]
 
-const emptyItem = { name: '', description: '', categoryId: null, foundLocationId: null, heldAtLocationId: null, dateFound: '', status: 'stored', photoUrl: '' }
+const emptyItem = { name: '', description: '', categoryId: null, foundLocationId: null, heldAtLocationId: null, dateFound: '', status: 'stored', photoUrl: '', secretDetails: [] }
 
 // API item -> form values. Selects need string ids and inputs need '' instead of null.
-function toFormValues(item) {
+function toFormValues(item, secretDetails) {
   return {
     name: item.name,
     description: item.description ?? '',
@@ -26,6 +27,7 @@ function toFormValues(item) {
     dateFound: item.dateFound,
     status: item.status,
     photoUrl: item.photoUrl ?? '',
+    secretDetails: secretDetails.map((detail) => detail.detailText),
   }
 }
 
@@ -36,8 +38,8 @@ export function ItemFormPage() {
 
   useEffect(() => {
     if (id === undefined) return
-    api.get(`/items/${id}`)
-      .then((item) => setInitialValues(toFormValues(item)))
+    Promise.all([api.get(`/items/${id}`), api.get(`/items/${id}/secret-details`)])
+      .then(([item, secretDetails]) => setInitialValues(toFormValues(item, secretDetails)))
       .catch((error) => notifications.show({ color: 'red', title: 'Could not load item', message: error.message }))
   }, [id])
 
@@ -69,6 +71,7 @@ function ItemForm({ itemId, initialValues }) {
       foundLocationId: values.foundLocationId && Number(values.foundLocationId),
       heldAtLocationId: Number(values.heldAtLocationId),
       photoUrl: values.photoUrl.trim() || null,
+      secretDetails: values.secretDetails.map((detail) => detail.trim()).filter(Boolean),
     }
     setSaving(true)
     try {
@@ -125,6 +128,31 @@ function ItemForm({ itemId, initialValues }) {
             <TextInput label="Photo URL" placeholder="Optional" maxLength={255} {...form.getInputProps('photoUrl')} />
           </Grid.Col>
         </Grid>
+
+        <Stack gap="xs" mt="xl">
+          <Group gap={6}>
+            <IconLock size={16} />
+            <Title order={5}>Hidden details</Title>
+          </Group>
+          <Text size="sm" c="dimmed">
+            Things only the owner would know, like a keychain, initials or what's inside. Only staff see these; claimants must describe them to claim the item.
+          </Text>
+          {form.values.secretDetails.map((_, index) => (
+            <Group key={index} gap="xs" wrap="nowrap">
+              <TextInput placeholder='e.g. Initials "JM" on the tag' maxLength={255} style={{ flex: 1 }}
+                {...form.getInputProps(`secretDetails.${index}`)} />
+              <ActionIcon variant="subtle" color="red" aria-label="Remove detail" onClick={() => form.removeListItem('secretDetails', index)}>
+                <IconTrash size={16} />
+              </ActionIcon>
+            </Group>
+          ))}
+          {form.values.secretDetails.length < 10 && (
+            <Button variant="light" size="xs" w="fit-content" leftSection={<IconPlus size={14} />}
+              onClick={() => form.insertListItem('secretDetails', '')}>
+              Add detail
+            </Button>
+          )}
+        </Stack>
 
         <Group justify="flex-end" mt="lg">
           <Button variant="default" onClick={() => navigate(-1)}>Cancel</Button>
