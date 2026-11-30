@@ -5,6 +5,7 @@ using Npgsql;
 using Reclaim.Api;
 using Reclaim.Api.Auth;
 using Reclaim.Api.Data;
+using Reclaim.Api.Matching;
 
 EnvFile.Load();
 
@@ -16,6 +17,7 @@ var builder = WebApplication.CreateBuilder(args);
 var databaseUrl = builder.Configuration["DATABASE_URL"]
     ?? throw new InvalidOperationException("DATABASE_URL is not set. Run `neon env pull` to create .env.local.");
 builder.Services.AddSingleton(NpgsqlDataSource.Create(DatabaseUrl.ToConnectionString(databaseUrl)));
+builder.Services.AddSingleton<MatchService>();
 
 // Login sets an HttpOnly session cookie. API callers get 401/403 instead of a redirect to a login page.
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

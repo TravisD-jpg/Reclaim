@@ -3,13 +3,14 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 using Reclaim.Api.Auth;
+using Reclaim.Api.Matching;
 using Reclaim.Api.Models;
 
 namespace Reclaim.Api.Controllers;
 
 [ApiController]
 [Route("api/items")]
-public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
+public class ItemsController(NpgsqlDataSource dataSource, MatchService matchService) : ControllerBase
 {
     // Shared by every read so items always come back with their category, building and pickup desk.
     private const string SelectItems = """
@@ -103,6 +104,7 @@ public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
                 """,
                 new { request.Name, request.Description, request.CategoryId, request.FoundLocationId,
                       request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl, LoggedBy = User.GetUserId() });
+            await matchService.MatchItemAsync(id);
             return CreatedAtAction(nameof(GetById), new { id }, await FindItem(connection, id));
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation)
@@ -130,7 +132,12 @@ public class ItemsController(NpgsqlDataSource dataSource) : ControllerBase
                 """,
                 new { Id = id, request.Name, request.Description, request.CategoryId,
                       request.FoundLocationId, request.HeldAtLocationId, request.DateFound, request.Status, request.PhotoUrl });
-            return updated == 0 ? NotFound() : (await FindItem(connection, id))!;
+            if (updated == 0)
+            {
+                return NotFound();
+            }
+            await matchService.MatchItemAsync(id);
+            return (await FindItem(connection, id))!;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {

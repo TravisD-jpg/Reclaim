@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Center, Loader, Paper, Stack, Table, Text } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { IconMoodEmpty, IconPlus } from '@tabler/icons-react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { api } from '../api'
 import { useAuth } from '../auth/authContext'
 import { StatusBadge } from '../components/StatusBadge'
@@ -12,6 +12,7 @@ import { PageHeader } from '../layout/PageHeader'
 // The API returns every report to staff and only their own to everyone else.
 export function LostReportsPage() {
   const { isStaff } = useAuth()
+  const navigate = useNavigate()
   const [reports, setReports] = useState(null)
 
   useEffect(() => {
@@ -54,7 +55,7 @@ export function LostReportsPage() {
               </Table.Thead>
               <Table.Tbody>
                 {reports.map((report) => (
-                  <Table.Tr key={report.reportId}>
+                  <Table.Tr key={report.reportId} onClick={() => navigate(`/lost-reports/${report.reportId}`)} style={{ cursor: 'pointer' }}>
                     <Table.Td>
                       <Text fw={500} size="sm">{report.name}</Text>
                       {report.description && <Text c="dimmed" size="xs" lineClamp={1}>{report.description}</Text>}

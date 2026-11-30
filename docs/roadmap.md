@@ -53,17 +53,17 @@ Needed before Identity Verification, because it depends on staff-only permission
 - [x] Login page; UI hides staff-only actions from regular users
 - [x] Claims UI for staff: **Approve claim** on stored items (pick the claimant and an optional lost report), plus a Claims page listing every claim with **Undo**. Phase 6 adds the verification step in front of Approve
 
-## Phase 4 — Advanced Function 1: Smart Search (due **Nov 13**)
+## Phase 4 — Advanced Function 1: Smart Search (due **Nov 13**) ✅
 - [x] Write ~100 lost reports that describe known seeded items in the owner's own words (gives a test set with known answers): `08_SmartSearchReports.sql`
-- [ ] Scoring algorithm (0–100) that combines:
+- [x] Scoring algorithm (0–100) that combines:
   - FuzzySharp text similarity on name and description;
   - category match;
   - location match;
   - how close the lost date is to the found date
-- [ ] Save top matches to `MatchCandidates` when a report is filed
-- [ ] `GET /api/lost-reports/{id}/matches` and a matches view in the UI
-- [ ] Measure accuracy against the test set (for the Stage 5 report and the demo)
-- [ ] Unit tests for the scoring algorithm (xUnit project): known matches score high, wrong items score low, and each factor is checked separately
+- [x] Save top matches to `MatchCandidates` when a report is filed (and when staff log an item)
+- [x] `GET /api/lost-reports/{id}/matches` and a matches view in the UI
+- [x] Measure accuracy against the test set (for the Stage 5 report and the demo): right item ranked first for 100/100
+- [x] Unit tests for the scoring algorithm (xUnit project): known matches score high, wrong items score low, and each factor is checked separately
 
 ## Phase 5 — Stage 5 progress report (due **Nov 25**) ✅
 - [x] Current status, real data summary, and how Smart Search is implemented

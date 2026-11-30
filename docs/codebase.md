@@ -19,11 +19,12 @@ Reclaim/
 │   ├── migrations/             one-time fixes for databases loaded from older seeds
 │   └── data/                   raw source data (gitignored)
 ├── frontend/                   React 19 + Vite 8 single-page app
+├── tests/Reclaim.Tests/        xUnit tests (Smart Search scoring and accuracy)
 ├── tools/Reclaim.DataImport/   console app for importing the Kaggle CSV
 ├── docs/                       spec, roadmap, this file, AI-usage log, demo scripts
 ├── neon.ts                     Neon branch policy (applied with `neon deploy`)
 ├── package.json                Neon CLI config deps only (@neon/config, @neon/env)
-└── Reclaim.slnx                .NET solution (Api + DataImport)
+└── Reclaim.slnx                .NET solution (Api + Tests + DataImport)
 ```
 
 Local-only files (gitignored):
@@ -53,6 +54,8 @@ The files are numbered `01_Users.sql` … `09_MatchCandidates.sql` in foreign-ke
 
 `00_Timezone.sql` runs first and sets the database's time zone to `America/New_York`, so timestamps are Akron time. Neon's pooled connections can keep UTC, so **API inserts that default to "now" use `CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York'` explicitly** (see `POST /api/claims`). Applied to Neon on 2026-10-24.
 
+`MatchCandidates` rows are generated data, so both of its foreign keys use `ON DELETE CASCADE`: deleting a report or an item removes its saved matches.
+
 Table names are unquoted, so Postgres stores them in lowercase (`items`, `lostreports`, …). **Never double-quote identifiers in SQL or Dapper queries**: `"Items"` refers to a different, nonexistent table.
 
 ### Seed data (`database/seed/`)
@@ -66,7 +69,7 @@ Table names are unquoted, so Postgres stores them in lowercase (`items`, `lostre
 | `05_ItemSecretDetails.sql` | itemsecretdetails | 40 | Hidden details on seeded items (e.g. "Broken zipper"), matched by item name, building and date found |
 | `06_LostReports.sql` | lostreports | 6 | Filed by 6 different students: 3 `closed` (item returned), 3 `open`. "Navy blue jacket" describes a real stored item, a known answer for Smart Search |
 | `07_Claims.sql` | claims | 4 | Each approved by a staff member: 3 linked to a lost report, 1 walk-in (`report_id` NULL). Sets those items to `claimed` |
-| `08_SmartSearchReports.sql` | lostreports | 100 | Smart Search test set: open reports from the 15 students, each describing one stored item in the owner's own words, lost 0–3 days before it was found. Each row's `expected_item` (the item's unique name) is the answer key for measuring accuracy and isn't stored. 12 rows are harder on purpose: a nearby building (8) or another category (4, e.g. a watch filed under Electronics) |
+| `08_SmartSearchReports.sql` | lostreports | 100 | Smart Search test set: open reports from the 15 students, each describing one stored item in the owner's own words, lost 0–3 days before it was found. Each row's `expected_item` (the item's unique name) is the answer key for measuring accuracy and isn't stored. 12 rows are harder on purpose: a nearby building (8) or another category (4, e.g. a watch filed under Electronics). **Loaded on Neon 2026-11-29** as report ids 11–110 |
 
 How the seed scripts behave:
 - Seeds look up related rows by natural keys (category name, building, user email, item name + building + date found), never by hard-coded IDs.
@@ -82,6 +85,7 @@ One-time scripts for databases loaded from an older seed. Not needed on a fresh 
 | `2026-10-24_distinct_item_names.sql` | Updates the 400 seeded items to the new names and descriptions, matching by `item_id` and the old name, so items created, edited or deleted through the app are skipped. Runs in one transaction. **Run on Neon 2026-10-24:** 399 rows updated; item 13 had been deleted during testing |
 | `2026-10-25_item_pickup_location.sql` | Adds the 3 drop-off desks, adds `items.held_at_location_id`, fills it for every item with the same rule as `03_Items.sql`, then sets it NOT NULL. One transaction. **Run on Neon 2026-10-25:** desks got ids 105 (UAPD), 106 (Student Union), 107 (Bierce); items split 139 UAPD / 156 Union / 105 Bierce |
 | `2026-11-26_bcrypt_passwords.sql` | Enables `pgcrypto`, then replaces every base64 password with a salted BCrypt hash of the decoded password. Skips rows already hashed (`$2…`), so it is safe to rerun. One transaction. **Run on Neon 2026-11-28:** all 20 users hashed; each verifies against `reclaim` |
+| `2026-11-29_match_candidates_cascade.sql` | Recreates both `matchcandidates` foreign keys with `ON DELETE CASCADE`. One transaction. **Run on Neon 2026-11-29** |
 
 ### Known issues
 - `Users.role` allows `user`, `staff` and `dev`.
@@ -92,7 +96,7 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 
 ## Backend (`backend/Reclaim.Api`)
 
-**Status:** connected to Neon. No feature endpoints yet.
+**Status:** connected to Neon; every endpoint below is done.
 
 | Concern | Current state |
 |---|---|
@@ -101,6 +105,8 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | Auth | Login sets an HttpOnly, SameSite=Strict cookie (`reclaim_session`, 8 hours, sliding) holding the user's id, name, email and role. A fallback policy makes **every endpoint require a signed-in user** unless marked `[AllowAnonymous]` (only `/health/db`, `/api/auth/login` and OpenAPI). `[Authorize(Policy = Policies.Staff)]` allows `staff` and `dev`. No session returns 401 and the wrong role returns 403, never a redirect |
 | `Auth/CurrentUser.cs` | `User.GetUserId()` and `User.IsStaff()` for controllers, plus the `Policies.Staff` name |
 | `EnvFile.cs` | Walks up from the working directory to the nearest `.env.local` and loads it into environment variables. Never overrides variables that are already set |
+| `Matching/MatchScorer.cs` | Smart Search's scoring algorithm (see below). Pure functions with no database access, so it is unit tested directly |
+| `Matching/MatchService.cs` | Runs the scorer against the database and rewrites a report's `matchcandidates` rows (delete, then insert the top 5, in one transaction). Registered as a singleton |
 | `Data/DatabaseUrl.cs` | Converts Neon's `postgresql://` URL to an Npgsql connection string (SSL required, plus channel binding when the URL asks for it) |
 | Connection string | `DATABASE_URL` from `.env.local` or the environment. The API won't start without it. Never put it in `appsettings.json` |
 | Ports | http://localhost:5102, https://localhost:7209 |
@@ -123,8 +129,8 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | GET | `/api/items` | any | Search items. Optional `search` (partial match on name or description), `categoryId`, `locationId`, `status`. Newest first | items, categories, locations |
 | GET | `/api/items/{id}` | any | One item with its category and building names and its pickup desk; 404 if missing | items, categories, locations |
 | GET | `/api/items/{id}/history` | staff | **The multi-table join.** Item details, category, found location, pickup desk, the staff who logged it, its claim (date, claimant, approving staff), the lost report behind the claim, and the failed verification count. Claimant email and failed count are `null` for non-staff. All `LEFT JOIN`s, so unclaimed items still return; 404 if missing | items, categories, locations, users (×3), claims, lostreports, verificationattempts |
-| POST | `/api/items` | staff | Create an item, with `logged_by` set to the signed-in staff member; returns 201 with the new item. `heldAtLocationId` is required. 400 on validation errors, a nonexistent category/location, or a pickup location that isn't a drop-off point | items, locations |
-| PUT | `/api/items/{id}` | staff | Replace an item's fields (same checks as POST); 404 if missing | items, locations |
+| POST | `/api/items` | staff | Create an item, with `logged_by` set to the signed-in staff member; returns 201 with the new item. A stored item is then checked against every open report, and any report it would make the top 5 for is re-matched. `heldAtLocationId` is required. 400 on validation errors, a nonexistent category/location, or a pickup location that isn't a drop-off point | items, locations |
+| PUT | `/api/items/{id}` | staff | Replace an item's fields (same checks and matching as POST); 404 if missing | items, locations |
 | DELETE | `/api/items/{id}` | staff | Delete an item (its secret details cascade); 204, 404 if missing, 409 if it has claims or verification attempts | items |
 
 | GET | `/api/users` | staff | All accounts (id, name, email, role), devs then staff then students. Never returns `password_hash` | users |
@@ -133,9 +139,12 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 | POST | `/api/auth/logout` | any | Clears the session cookie; 204 | — |
 | GET | `/api/lost-reports` | any | Search lost reports. Optional `search` (name or description), `userId`, `status`. Newest first. Non-staff always get only their own (`userId` is forced) | lostreports, users, categories, locations |
 | GET | `/api/lost-reports/{id}` | owner/staff | One report with reporter, category and building names; 404 if missing, 403 if it isn't yours | lostreports, users, categories, locations |
-| POST | `/api/lost-reports` | any | File a report; `userId` required and must be your own unless you're staff (403), status defaults to `open`. 201, or 400 on validation errors or a nonexistent user/category/location | lostreports |
-| PUT | `/api/lost-reports/{id}` | owner/staff | Replace a report's fields; 404 if missing, 403 if it isn't yours or you reassign it to someone else | lostreports |
-| DELETE | `/api/lost-reports/{id}` | owner/staff | Delete a report; 204, 404 if missing, 403 if it isn't yours, 409 if a claim or match links to it (close it instead) | lostreports |
+| POST | `/api/lost-reports` | any | File a report; `userId` required and must be your own unless you're staff (403), status defaults to `open`. Runs Smart Search before returning, so matches are ready right away. 201, or 400 on validation errors or a nonexistent user/category/location | lostreports |
+| PUT | `/api/lost-reports/{id}` | owner/staff | Replace a report's fields and re-run Smart Search; 404 if missing, 403 if it isn't yours or you reassign it to someone else | lostreports |
+| DELETE | `/api/lost-reports/{id}` | owner/staff | Delete a report; 204, 404 if missing, 403 if it isn't yours, 409 if a claim links to it (close it instead). Its saved matches cascade | lostreports |
+| GET | `/api/lost-reports/{id}/matches` | owner/staff | Smart Search results: saved candidates with item name, description, category, building, date found and score. Only items still `stored`, best score first | matchcandidates, items, categories, locations |
+| POST | `/api/lost-reports/{id}/matches` | owner/staff | Re-run Smart Search for one open report and return the new matches | matchcandidates, items, lostreports |
+| POST | `/api/lost-reports/matches` | staff | Re-run Smart Search for every open report; returns `{ saved }`, the number of rows written. Used to backfill the seeded reports | matchcandidates, items, lostreports |
 
 | GET | `/api/claims` | staff | List claims with item, claimant, approver and report names. Optional `itemId`, `userId`, `approvedBy`. Newest first | claims, items, users (×2), lostreports |
 | GET | `/api/claims/{id}` | staff | One claim; 404 if missing | same |
@@ -146,6 +155,20 @@ The schema and seed scripts were tested on PGlite (Postgres 17 compiled to WASM)
 **Role column:** _anyone_ needs no login, _any_ means any signed-in user, _staff_ means `staff` or `dev`, and _owner/staff_ means the report's own user or staff. The API enforces all of these.
 
 `Reclaim.Api.http` has a ready-to-send request for every endpoint.
+
+### Smart Search (`Matching/`)
+Compares a lost report with every `stored` item and scores each from 0 to 100:
+
+| Factor | Points | How |
+|---|---|---|
+| Text | 60 | Both sides are lowercased, stripped of punctuation and stop words ("my", "with", "the"…). Score = the higher of FuzzySharp `TokenSortRatio` on the two names, or the average of `TokenSetRatio` and `TokenSortRatio` on name + description |
+| Category | 15 | Same category: full points; different: 0; report left it blank: half |
+| Location | 15 | Same building (report's last seen vs. item's found location), same rule as category |
+| Date | 10 | Full points if found from 1 day before to 2 days after the loss, falling linearly to 0 at 14 days; 0 outside that; half if the report has no date |
+
+An item only becomes a candidate if its text similarity is at least 0.4 (24 of the 60 points) **and** its total is at least 55. Without the text floor, an unrelated item in the same building and category scored about 54 on location and date alone. The top 5 candidates are saved to `matchcandidates`.
+
+**Accuracy** (`SmartSearchAccuracyTests`, run on Neon 2026-11-29): for all 100 test reports in `08_SmartSearchReports.sql`, the right item ranks **first (100/100)**. Text alone ranks it first for 92/100; category, building and date fix the rest. The right item's score averages 89 (lowest 69) and beats the runner-up by 28 points on average. The smallest gap is 7 points, on "Soccer bag", which the owner reported at the wrong building.
 
 ---
 
@@ -171,6 +194,7 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 | `src/layout/PageHeader.jsx` | Shared page title, description, and action buttons |
 | `src/pages/` | One component per route |
 | `src/components/StatusBadge.jsx` | Colored badge for item and lost report statuses |
+| `src/components/DetailSection.jsx` | `Section` (titled card) and `Field` (label over a value), shared by the item and lost report detail pages |
 | `src/components/ApproveClaimModal.jsx` | Staff dialog that hands an item to its owner: searchable claimant (`GET /api/users`), then an optional link to one of that claimant's **open** lost reports, then `POST /api/claims`. The signed-in staff member is the approver |
 | `src/hooks/useLookups.js` | Loads categories and locations as Select options (`categoryOptions`, `locationOptions`) for filters and forms |
 | `src/format.js` | `formatDate` ("Mar 21, 2026") and `formatDateTime`; dates are parsed by parts so time zones can't shift the day |
@@ -190,8 +214,9 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 | `/` | `CatalogPage` | everyone | Done. Search box (debounced 300 ms), category, building and status filters, all sent to `GET /api/items`. Shows `stored` items by default; table of 25 per page. Clicking a row opens its detail page. Staff see a **Log item** button |
 | `/items/:id` | `ItemDetailPage` | everyone | Done. Shows `GET /api/items/{id}/history`. Stored items show a **Pick up at** banner with the drop-off desk and a note to bring a UA ID. Item details (category, building and room, held at, date found, logged by) and its claim (date, claimant, approving staff, linked lost report). Claimant email and failed verification count show only for staff. Staff also get **Edit** and **Delete** (with a confirm dialog; the API's 409 message shows if the item has claims), and on stored items **Approve claim**, which opens `ApproveClaimModal` and reloads the page when it succeeds |
 | `/items/new`, `/items/:id/edit` | `ItemFormPage` | staff/dev (route guarded, buttons hidden) | Done. One form for both: name, description, category, building, held at (required; drop-off desks only), date found (native date input), status, photo URL. `POST` or `PUT /api/items`, then opens the item. Status offers only stored/disposed; `claimed` is set by the claims endpoints, so a claimed item's status is locked |
-| `/lost-reports` | `LostReportsPage` | everyone | Done. Table of reports from `GET /api/lost-reports`, newest first. Staff see every report with a "Reported by" column; everyone else sees only their own (the API filters them). **Report lost item** button for everyone |
-| `/lost-reports/new` | `LostReportFormPage` | everyone | Done. Name, description, category, last-seen building, date lost. `POST /api/lost-reports` as the signed-in user, then back to the list. Status starts `open` |
+| `/lost-reports` | `LostReportsPage` | everyone | Done. Table of reports from `GET /api/lost-reports`, newest first. Staff see every report with a "Reported by" column; everyone else sees only their own (the API filters them). Clicking a row opens the report. **Report lost item** button for everyone |
+| `/lost-reports/new` | `LostReportFormPage` | everyone | Done. Name, description, category, last-seen building, date lost. `POST /api/lost-reports` as the signed-in user, then opens the new report so its matches show right away. Status starts `open` |
+| `/lost-reports/:id` | `LostReportDetailPage` | owner/staff (the API returns 403 otherwise) | Done. The report's details beside **Possible matches** from `GET /api/lost-reports/{id}/matches`: item, found at, date found, and a score badge (teal 80+, gold 65+, gray below). Clicking a match opens the item. Open reports get **Search again** (`POST .../matches`) |
 | `/claims` | `ClaimsPage` | staff/dev (route guarded, nav link hidden) | Done. Table of every claim from `GET /api/claims`, newest first: item (links to its page), claimant, lost report (or "Walk-in"), approver, claim date. **Undo** asks for confirmation, then `DELETE /api/claims/{id}` puts the item back to stored and reopens its report |
 
 ---
@@ -203,6 +228,8 @@ React 19 + Vite 8, with **Mantine 9** (components, plus `@mantine/form` for form
 3. **Database** (only for a fresh branch; `production` is already loaded): run `database/tables/*.sql`, then `database/seed/*.sql`, each in filename order, over `DATABASE_URL_UNPOOLED` (pgAdmin 4 or `psql`).
 4. **API:** `dotnet run --project backend/Reclaim.Api --launch-profile http`, then open http://localhost:5102/health/db to check the connection. OpenAPI is at `/openapi/v1.json` in Development.
 5. **Frontend:** `cd frontend && npm install && npm run dev`, then open http://localhost:5173. The API must be running too, since Vite forwards `/api` calls to it.
+
+6. **Tests:** `dotnet test tests/Reclaim.Tests`. The scorer's unit tests need nothing. The Smart Search accuracy test reads Neon through `.env.local`; without `DATABASE_URL` it passes with a "Skipped" note.
 
 _These steps become the Stage 7 setup instructions, so keep them accurate._
 
@@ -227,12 +254,12 @@ Everyone shares the `production` database, so writes are visible to the whole te
 | API ↔ Neon connection | Done (`/health/db`) |
 | Test users / secret details | Seeded (20 users, 40 details) |
 | Test lost reports / claims | Seeded (6 reports, 4 claims) |
-| Smart Search test set (~100 reports with known answers) | Written (`08_SmartSearchReports.sql`); not yet loaded on Neon |
+| Smart Search test set (~100 reports with known answers) | Loaded on Neon (`08_SmartSearchReports.sql`, 100 reports) |
 | Insert/update/delete (users: lost reports; staff: everything) | Done for items, lost reports and claims (API) |
 | Search by name / location / category | Done (`GET /api/items`) |
 | Item-history join (status, claim date, approving staff, found location) | Done (`GET /api/items/{id}/history`, shown on the item detail page) |
 | Login (BCrypt) | Done: BCrypt check, cookie session, roles enforced on every endpoint, login page and guarded routes |
-| Smart Search (FuzzySharp scoring → MatchCandidates) | In progress: test set written; scoring not started (due Nov 13) |
+| Smart Search (FuzzySharp scoring → MatchCandidates) | Done: scoring, matches saved on report and item writes, matches view, unit tests; right item ranked first for 100/100 test reports |
 | Identity Verification (ItemSecretDetails, VerificationAttempts) | Not started (due Nov 27) |
 
 ## Deviations from spec

@@ -1,14 +1,16 @@
 using Dapper;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 using Reclaim.Api.Auth;
+using Reclaim.Api.Matching;
 using Reclaim.Api.Models;
 
 namespace Reclaim.Api.Controllers;
 
 [ApiController]
 [Route("api/lost-reports")]
-public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
+public class LostReportsController(NpgsqlDataSource dataSource, MatchService matchService) : ControllerBase
 {
     // Shared by every read so reports come back with the reporter, category and building names.
     private const string SelectReports = """
@@ -71,6 +73,7 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
                 RETURNING report_id
                 """,
                 request);
+            await matchService.MatchReportAsync(id);
             return CreatedAtAction(nameof(GetById), new { id }, await FindReport(connection, id));
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation)
@@ -103,7 +106,12 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
                 """,
                 new { Id = id, request.UserId, request.Name, request.Description, request.CategoryId,
                       request.LastSeenLocationId, request.DateLost, request.Status });
-            return updated == 0 ? NotFound() : (await FindReport(connection, id))!;
+            if (updated == 0)
+            {
+                return NotFound();
+            }
+            await matchService.MatchReportAsync(id);
+            return (await FindReport(connection, id))!;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
@@ -131,9 +139,61 @@ public class LostReportsController(NpgsqlDataSource dataSource) : ControllerBase
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
-            return Conflict("This report is linked to a claim or match and can't be deleted. Close it instead.");
+            return Conflict("This report is linked to a claim and can't be deleted. Close it instead.");
         }
     }
+
+    // Smart Search results for one report: stored items only, best match first.
+    [HttpGet("{id:int}/matches")]
+    public async Task<ActionResult<IEnumerable<MatchCandidate>>> GetMatches(int id)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        var ownerId = await FindOwner(connection, id);
+        if (ownerId == null)
+        {
+            return NotFound();
+        }
+        if (!CanAccess(ownerId))
+        {
+            return Forbid();
+        }
+        var matches = await connection.QueryAsync<MatchCandidate>(
+            """
+            SELECT i.item_id, i.name, i.description, c.name AS category_name, l.building,
+                   i.date_found, mc.score, mc.generated_at
+            FROM matchcandidates mc
+            JOIN items i ON i.item_id = mc.item_id
+            LEFT JOIN categories c ON c.category_id = i.category_id
+            LEFT JOIN locations l ON l.location_id = i.found_location_id
+            WHERE mc.report_id = @Id AND i.status = 'stored'
+            ORDER BY mc.score DESC, i.item_id
+            """,
+            new { Id = id });
+        return matches.ToList();
+    }
+
+    // Re-runs Smart Search for one report, e.g. after new items were logged.
+    [HttpPost("{id:int}/matches")]
+    public async Task<ActionResult<IEnumerable<MatchCandidate>>> RefreshMatches(int id)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        var ownerId = await FindOwner(connection, id);
+        if (ownerId == null)
+        {
+            return NotFound();
+        }
+        if (!CanAccess(ownerId))
+        {
+            return Forbid();
+        }
+        await matchService.MatchReportAsync(id);
+        return await GetMatches(id);
+    }
+
+    // Re-runs Smart Search for every open report. Returns how many matches were saved.
+    [Authorize(Policy = Policies.Staff)]
+    [HttpPost("matches")]
+    public async Task<IActionResult> RefreshAllMatches() => Ok(new { saved = await matchService.MatchAllOpenReportsAsync() });
 
     // Staff can act on any report; everyone else only on their own.
     private bool CanAccess(int? ownerId) => User.IsStaff() || ownerId == User.GetUserId();

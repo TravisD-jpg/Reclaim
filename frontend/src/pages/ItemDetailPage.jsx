@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Anchor, Button, Center, Grid, Group, Loader, Modal, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Button, Center, Grid, Group, Loader, Modal, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { IconArrowLeft, IconCircleCheck, IconMapPin, IconPencil, IconTrash } from '@tabler/icons-react'
@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../api'
 import { useAuth } from '../auth/authContext'
 import { ApproveClaimModal } from '../components/ApproveClaimModal'
+import { Field, Section } from '../components/DetailSection'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatDate, formatDateTime } from '../format'
 
@@ -130,23 +131,5 @@ function BackLink() {
     <Anchor component={Link} to="/" size="sm">
       <Group gap={4}><IconArrowLeft size={14} />Back to catalog</Group>
     </Anchor>
-  )
-}
-
-function Section({ title, children }) {
-  return (
-    <Paper withBorder p="md" h="100%">
-      <Title order={4} mb="sm">{title}</Title>
-      {children}
-    </Paper>
-  )
-}
-
-function Field({ label, value }) {
-  return (
-    <div>
-      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>{label}</Text>
-      <Text size="sm">{value ?? '—'}</Text>
-    </div>
   )
 }

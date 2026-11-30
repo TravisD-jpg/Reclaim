@@ -125,6 +125,21 @@ DELETE {{Reclaim.Api_HostAddress}}/api/lost-reports/7
 
 ###
 
+# Smart Search: saved matches for a report, best first
+GET {{Reclaim.Api_HostAddress}}/api/lost-reports/11/matches
+
+###
+
+# Re-run Smart Search for one report
+POST {{Reclaim.Api_HostAddress}}/api/lost-reports/11/matches
+
+###
+
+# Staff: re-run Smart Search for every open report
+POST {{Reclaim.Api_HostAddress}}/api/lost-reports/matches
+
+###
+
 # Search: any mix of itemId, userId (claimant), approvedBy
 GET {{Reclaim.Api_HostAddress}}/api/claims
 

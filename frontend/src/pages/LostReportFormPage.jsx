@@ -33,9 +33,9 @@ export function LostReportFormPage() {
     }
     setSaving(true)
     try {
-      await api.post('/lost-reports', request)
-      notifications.show({ color: 'teal', message: 'Lost report filed.' })
-      navigate('/lost-reports')
+      const report = await api.post('/lost-reports', request)
+      notifications.show({ color: 'teal', message: 'Lost report filed. Here are the closest matches so far.' })
+      navigate(`/lost-reports/${report.reportId}`)
     } catch (error) {
       notifications.show({ color: 'red', title: 'Could not file report', message: error.message })
       setSaving(false)
