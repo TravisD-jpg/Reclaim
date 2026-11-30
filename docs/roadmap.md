@@ -54,7 +54,7 @@ Needed before Identity Verification, because it depends on staff-only permission
 - [x] Claims UI for staff: **Approve claim** on stored items (pick the claimant and an optional lost report), plus a Claims page listing every claim with **Undo**. Phase 6 adds the verification step in front of Approve
 
 ## Phase 4 — Advanced Function 1: Smart Search (due **Nov 13**)
-- [ ] Write ~100 lost reports that describe known seeded items in the owner's own words (gives a test set with known answers)
+- [x] Write ~100 lost reports that describe known seeded items in the owner's own words (gives a test set with known answers): `08_SmartSearchReports.sql`
 - [ ] Scoring algorithm (0–100) that combines:
   - FuzzySharp text similarity on name and description;
   - category match;

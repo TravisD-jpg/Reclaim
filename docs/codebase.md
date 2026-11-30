@@ -66,10 +66,11 @@ Table names are unquoted, so Postgres stores them in lowercase (`items`, `lostre
 | `05_ItemSecretDetails.sql` | itemsecretdetails | 40 | Hidden details on seeded items (e.g. "Broken zipper"), matched by item name, building and date found |
 | `06_LostReports.sql` | lostreports | 6 | Filed by 6 different students: 3 `closed` (item returned), 3 `open`. "Navy blue jacket" describes a real stored item, a known answer for Smart Search |
 | `07_Claims.sql` | claims | 4 | Each approved by a staff member: 3 linked to a lost report, 1 walk-in (`report_id` NULL). Sets those items to `claimed` |
+| `08_SmartSearchReports.sql` | lostreports | 100 | Smart Search test set: open reports from the 15 students, each describing one stored item in the owner's own words, lost 0–3 days before it was found. Each row's `expected_item` (the item's unique name) is the answer key for measuring accuracy and isn't stored. 12 rows are harder on purpose: a nearby building (8) or another category (4, e.g. a watch filed under Electronics) |
 
 How the seed scripts behave:
 - Seeds look up related rows by natural keys (category name, building, user email, item name + building + date found), never by hard-coded IDs.
-- **Safe to rerun:** `01`, `02`, `04`, `06`, `07` (they skip rows that already exist).
+- **Safe to rerun:** `01`, `02`, `04`, `06`, `07`, `08` (they skip rows that already exist).
 - **Not safe to rerun:** `03` and `05` insert duplicates.
 - Item names are unique, so the name + building + date lookups in `05` and `07` always hit exactly one item.
 
@@ -226,11 +227,12 @@ Everyone shares the `production` database, so writes are visible to the whole te
 | API ↔ Neon connection | Done (`/health/db`) |
 | Test users / secret details | Seeded (20 users, 40 details) |
 | Test lost reports / claims | Seeded (6 reports, 4 claims) |
+| Smart Search test set (~100 reports with known answers) | Written (`08_SmartSearchReports.sql`); not yet loaded on Neon |
 | Insert/update/delete (users: lost reports; staff: everything) | Done for items, lost reports and claims (API) |
 | Search by name / location / category | Done (`GET /api/items`) |
 | Item-history join (status, claim date, approving staff, found location) | Done (`GET /api/items/{id}/history`, shown on the item detail page) |
 | Login (BCrypt) | Done: BCrypt check, cookie session, roles enforced on every endpoint, login page and guarded routes |
-| Smart Search (FuzzySharp scoring → MatchCandidates) | Not started (due Nov 13) |
+| Smart Search (FuzzySharp scoring → MatchCandidates) | In progress: test set written; scoring not started (due Nov 13) |
 | Identity Verification (ItemSecretDetails, VerificationAttempts) | Not started (due Nov 27) |
 
 ## Deviations from spec
