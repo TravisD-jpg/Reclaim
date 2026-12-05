@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 .env.local
 database/data/
 .neon
+
+# Demo slide decks (shared outside the repo)
+*.pptx

@@ -16,16 +16,13 @@ public record Claim(
 
 public record ClaimSearch(int? ItemId, int? UserId, int? ApprovedBy);
 
-// Fields staff can change on an existing claim. The item can't change; delete and re-create instead.
+// Fields staff can change on an existing claim. The item and approver can't change; delete and re-create instead.
 public class ClaimChanges
 {
     [Required]
     public int? UserId { get; init; }
 
     public int? ReportId { get; init; }
-
-    [Required]
-    public int? ApprovedBy { get; init; }
 
     // Defaults to now when omitted.
     public DateTime? ClaimDate { get; init; }

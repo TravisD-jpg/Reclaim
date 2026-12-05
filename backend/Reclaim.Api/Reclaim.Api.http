@@ -1,5 +1,21 @@
 @Reclaim.Api_HostAddress = http://localhost:5102
 
+# Log in first: every request below needs the session cookie this sets.
+# Maria Lopez is staff; use jk214@uakron.edu to test as a student. Every password is "reclaim"; a wrong one returns 401
+POST {{Reclaim.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "ml57@uakron.edu",
+  "password": "reclaim"
+}
+
+###
+
+GET {{Reclaim.Api_HostAddress}}/api/auth/me
+
+###
+
 GET {{Reclaim.Api_HostAddress}}/health/db
 Accept: application/json
 
@@ -35,6 +51,7 @@ Content-Type: application/json
   "description": "Compact umbrella with a wooden handle",
   "categoryId": 13,
   "foundLocationId": 23,
+  "heldAtLocationId": 106,
   "dateFound": "2026-10-24"
 }
 
@@ -49,6 +66,7 @@ Content-Type: application/json
   "description": "Compact umbrella with a wooden handle",
   "categoryId": 13,
   "foundLocationId": 23,
+  "heldAtLocationId": 106,
   "dateFound": "2026-10-24",
   "status": "disposed"
 }
@@ -107,12 +125,27 @@ DELETE {{Reclaim.Api_HostAddress}}/api/lost-reports/7
 
 ###
 
+# Smart Search: saved matches for a report, best first
+GET {{Reclaim.Api_HostAddress}}/api/lost-reports/11/matches
+
+###
+
+# Re-run Smart Search for one report
+POST {{Reclaim.Api_HostAddress}}/api/lost-reports/11/matches
+
+###
+
+# Staff: re-run Smart Search for every open report
+POST {{Reclaim.Api_HostAddress}}/api/lost-reports/matches
+
+###
+
 # Search: any mix of itemId, userId (claimant), approvedBy
 GET {{Reclaim.Api_HostAddress}}/api/claims
 
 ###
 
-# Ids on Neon: Marcus Bell = 10, his "Navy blue jacket" report = 6, Kevin Okafor (staff) = 4.
+# Ids on Neon: Marcus Bell = 10, his "Navy blue jacket" report = 6. The logged-in staff member is the approver.
 # Also marks item 92 claimed and closes report 6. claimDate defaults to now.
 POST {{Reclaim.Api_HostAddress}}/api/claims
 Content-Type: application/json
@@ -120,8 +153,7 @@ Content-Type: application/json
 {
   "itemId": 92,
   "userId": 10,
-  "reportId": 6,
-  "approvedBy": 4
+  "reportId": 6
 }
 
 ###
@@ -132,8 +164,7 @@ Content-Type: application/json
 
 {
   "userId": 10,
-  "reportId": null,
-  "approvedBy": 5
+  "reportId": null
 }
 
 ###
@@ -142,3 +173,7 @@ Content-Type: application/json
 DELETE {{Reclaim.Api_HostAddress}}/api/claims/5
 
 ###
+
+###
+
+POST {{Reclaim.Api_HostAddress}}/api/auth/logout

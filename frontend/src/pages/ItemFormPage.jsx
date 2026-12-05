@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Button, Center, Grid, Group, Loader, Paper, Select, Textarea, TextInput } from '@mantine/core'
+import { ActionIcon, Button, Center, Grid, Group, Loader, Paper, Select, Stack, Text, Textarea, TextInput, Title } from '@mantine/core'
 import { useForm } from '@mantine/form'
 import { notifications } from '@mantine/notifications'
+import { IconLock, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useNavigate, useParams } from 'react-router'
 import { api } from '../api'
 import { useLookups } from '../hooks/useLookups'
@@ -13,18 +14,20 @@ const statusOptions = [
   { value: 'disposed', label: 'Disposed' },
 ]
 
-const emptyItem = { name: '', description: '', categoryId: null, foundLocationId: null, dateFound: '', status: 'stored', photoUrl: '' }
+const emptyItem = { name: '', description: '', categoryId: null, foundLocationId: null, heldAtLocationId: null, dateFound: '', status: 'stored', photoUrl: '', secretDetails: [] }
 
 // API item -> form values. Selects need string ids and inputs need '' instead of null.
-function toFormValues(item) {
+function toFormValues(item, secretDetails) {
   return {
     name: item.name,
     description: item.description ?? '',
     categoryId: item.categoryId === null ? null : String(item.categoryId),
     foundLocationId: item.foundLocationId === null ? null : String(item.foundLocationId),
+    heldAtLocationId: String(item.heldAtLocationId),
     dateFound: item.dateFound,
     status: item.status,
     photoUrl: item.photoUrl ?? '',
+    secretDetails: secretDetails.map((detail) => detail.detailText),
   }
 }
 
@@ -35,8 +38,8 @@ export function ItemFormPage() {
 
   useEffect(() => {
     if (id === undefined) return
-    api.get(`/items/${id}`)
-      .then((item) => setInitialValues(toFormValues(item)))
+    Promise.all([api.get(`/items/${id}`), api.get(`/items/${id}/secret-details`)])
+      .then(([item, secretDetails]) => setInitialValues(toFormValues(item, secretDetails)))
       .catch((error) => notifications.show({ color: 'red', title: 'Could not load item', message: error.message }))
   }, [id])
 
@@ -47,13 +50,14 @@ export function ItemFormPage() {
 function ItemForm({ itemId, initialValues }) {
   const isEdit = itemId !== undefined
   const navigate = useNavigate()
-  const { categoryOptions, locationOptions } = useLookups()
+  const { categoryOptions, locationOptions, dropoffOptions } = useLookups()
   const [saving, setSaving] = useState(false)
 
   const form = useForm({
     initialValues,
     validate: {
       name: (value) => (value.trim() ? null : 'Name is required'),
+      heldAtLocationId: (value) => (value ? null : 'Pickup desk is required'),
       dateFound: (value) => (value ? null : 'Date found is required'),
     },
   })
@@ -65,7 +69,9 @@ function ItemForm({ itemId, initialValues }) {
       description: values.description.trim() || null,
       categoryId: values.categoryId && Number(values.categoryId),
       foundLocationId: values.foundLocationId && Number(values.foundLocationId),
+      heldAtLocationId: Number(values.heldAtLocationId),
       photoUrl: values.photoUrl.trim() || null,
+      secretDetails: values.secretDetails.map((detail) => detail.trim()).filter(Boolean),
     }
     setSaving(true)
     try {
@@ -106,6 +112,10 @@ function ItemForm({ itemId, initialValues }) {
               {...form.getInputProps('foundLocationId')} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
+            <Select label="Held at" placeholder="Pick a drop-off desk" data={dropoffOptions} withAsterisk
+              {...form.getInputProps('heldAtLocationId')} />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6 }}>
             <TextInput type="date" label="Date found" withAsterisk {...form.getInputProps('dateFound')} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6 }}>
@@ -118,6 +128,31 @@ function ItemForm({ itemId, initialValues }) {
             <TextInput label="Photo URL" placeholder="Optional" maxLength={255} {...form.getInputProps('photoUrl')} />
           </Grid.Col>
         </Grid>
+
+        <Stack gap="xs" mt="xl">
+          <Group gap={6}>
+            <IconLock size={16} />
+            <Title order={5}>Hidden details</Title>
+          </Group>
+          <Text size="sm" c="dimmed">
+            Things only the owner would know, like a keychain, initials or what's inside. Only staff see these; claimants must describe them to claim the item.
+          </Text>
+          {form.values.secretDetails.map((_, index) => (
+            <Group key={index} gap="xs" wrap="nowrap">
+              <TextInput placeholder='e.g. Initials "JM" on the tag' maxLength={255} style={{ flex: 1 }}
+                {...form.getInputProps(`secretDetails.${index}`)} />
+              <ActionIcon variant="subtle" color="red" aria-label="Remove detail" onClick={() => form.removeListItem('secretDetails', index)}>
+                <IconTrash size={16} />
+              </ActionIcon>
+            </Group>
+          ))}
+          {form.values.secretDetails.length < 10 && (
+            <Button variant="light" size="xs" w="fit-content" leftSection={<IconPlus size={14} />}
+              onClick={() => form.insertListItem('secretDetails', '')}>
+              Add detail
+            </Button>
+          )}
+        </Stack>
 
         <Group justify="flex-end" mt="lg">
           <Button variant="default" onClick={() => navigate(-1)}>Cancel</Button>

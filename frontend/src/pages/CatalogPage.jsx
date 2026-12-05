@@ -5,7 +5,7 @@ import { notifications } from '@mantine/notifications'
 import { IconMoodEmpty, IconPlus, IconSearch } from '@tabler/icons-react'
 import { Link, useNavigate } from 'react-router'
 import { api } from '../api'
-import { useAccount } from '../account/accountContext'
+import { useAuth } from '../auth/authContext'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatDate } from '../format'
 import { useLookups } from '../hooks/useLookups'
@@ -22,7 +22,7 @@ const statusOptions = [
 
 export function CatalogPage() {
   const navigate = useNavigate()
-  const { isStaff } = useAccount()
+  const { isStaff } = useAuth()
   const { categoryOptions, locationOptions } = useLookups()
   const [search, setSearch] = useState('')
   const [debouncedSearch] = useDebouncedValue(search, 300)

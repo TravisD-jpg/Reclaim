@@ -1,10 +1,13 @@
 using Dapper;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using Reclaim.Api.Auth;
 using Reclaim.Api.Models;
 
 namespace Reclaim.Api.Controllers;
 
+[Authorize(Policy = Policies.Staff)]
 [ApiController]
 [Route("api/claims")]
 public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
@@ -47,13 +50,14 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
     }
 
     // Creating a claim also marks the item claimed and closes the linked report, all in one transaction.
+    // The signed-in staff member is recorded as the approver.
     [HttpPost]
     public async Task<ActionResult<Claim>> Create(ClaimRequest request)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
 
-        var error = await Validate(connection, transaction, request);
+        var error = await Validate(connection, transaction, request.ItemId!.Value, request);
         if (error != null)
         {
             return BadRequest(error);
@@ -78,7 +82,8 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
                 VALUES (@ItemId, @UserId, @ReportId, @ApprovedBy, COALESCE(@ClaimDate, CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York'))
                 RETURNING claim_id
                 """,
-                request, transaction);
+                new { request.ItemId, request.UserId, request.ReportId, ApprovedBy = User.GetUserId(), request.ClaimDate },
+                transaction);
             await connection.ExecuteAsync(
                 "UPDATE items SET status = 'claimed' WHERE item_id = @ItemId", request, transaction);
             await connection.ExecuteAsync(
@@ -97,7 +102,7 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
         }
     }
 
-    // If the linked report changes, the old report reopens and the new one closes.
+    // The approver never changes. If the linked report changes, the old report reopens and the new one closes.
     [HttpPut("{id:int}")]
     public async Task<ActionResult<Claim>> Update(int id, ClaimChanges changes)
     {
@@ -111,7 +116,7 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
             return NotFound();
         }
 
-        var error = await Validate(connection, transaction, changes);
+        var error = await Validate(connection, transaction, current.ItemId, changes);
         if (error != null)
         {
             return BadRequest(error);
@@ -122,11 +127,10 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
             await connection.ExecuteAsync(
                 """
                 UPDATE claims
-                SET user_id = @UserId, report_id = @ReportId, approved_by = @ApprovedBy,
-                    claim_date = COALESCE(@ClaimDate, claim_date)
+                SET user_id = @UserId, report_id = @ReportId, claim_date = COALESCE(@ClaimDate, claim_date)
                 WHERE claim_id = @Id
                 """,
-                new { Id = id, changes.UserId, changes.ReportId, changes.ApprovedBy, changes.ClaimDate },
+                new { Id = id, changes.UserId, changes.ReportId, changes.ClaimDate },
                 transaction);
 
             if (current.ReportId != changes.ReportId)
@@ -169,16 +173,10 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
         return NoContent();
     }
 
-    // Rules the schema can't express: the approver must be staff, and a linked report must be the claimant's own.
-    private static async Task<string?> Validate(NpgsqlConnection connection, NpgsqlTransaction transaction, ClaimChanges claim)
+    // Rules the schema can't express: a linked report must be the claimant's own, and if the item has
+    // hidden details the claimant must have passed Identity Verification for it.
+    private static async Task<string?> Validate(NpgsqlConnection connection, NpgsqlTransaction transaction, int itemId, ClaimChanges claim)
     {
-        var approverRole = await connection.ExecuteScalarAsync<string?>(
-            "SELECT role FROM users WHERE user_id = @ApprovedBy", claim, transaction);
-        if (approverRole is not ("staff" or "dev"))
-        {
-            return "Claims must be approved by a staff member.";
-        }
-
         if (claim.ReportId != null)
         {
             var reportOwner = await connection.ExecuteScalarAsync<int?>(
@@ -187,6 +185,18 @@ public class ClaimsController(NpgsqlDataSource dataSource) : ControllerBase
             {
                 return "The lost report must exist and belong to the claimant.";
             }
+        }
+
+        var needsVerification = await connection.ExecuteScalarAsync<bool>(
+            """
+            SELECT EXISTS (SELECT 1 FROM itemsecretdetails WHERE item_id = @ItemId)
+               AND NOT EXISTS (SELECT 1 FROM verificationattempts WHERE item_id = @ItemId AND user_id = @UserId AND passed)
+            """,
+            new { ItemId = itemId, claim.UserId },
+            transaction);
+        if (needsVerification)
+        {
+            return "The claimant must pass identity verification for this item first.";
         }
 
         return null;

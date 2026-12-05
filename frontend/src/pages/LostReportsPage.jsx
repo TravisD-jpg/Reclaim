@@ -2,27 +2,26 @@ import { useEffect, useState } from 'react'
 import { Button, Center, Loader, Paper, Stack, Table, Text } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { IconMoodEmpty, IconPlus } from '@tabler/icons-react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { api } from '../api'
-import { useAccount } from '../account/accountContext'
+import { useAuth } from '../auth/authContext'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatDate } from '../format'
 import { PageHeader } from '../layout/PageHeader'
 
-// Staff see every report; everyone else sees only the reports they filed.
+// The API returns every report to staff and only their own to everyone else.
 export function LostReportsPage() {
-  const { account, isStaff } = useAccount()
+  const { isStaff } = useAuth()
+  const navigate = useNavigate()
   const [reports, setReports] = useState(null)
-  const userId = account?.userId
 
   useEffect(() => {
-    if (userId === undefined) return
-    let ignore = false // Drop responses that arrive after the account switched.
-    api.get(isStaff ? '/lost-reports' : `/lost-reports?userId=${userId}`)
+    let ignore = false // Drop a response that arrives after the page unmounts.
+    api.get('/lost-reports')
       .then((result) => !ignore && setReports(result))
       .catch((error) => notifications.show({ color: 'red', title: 'Could not load reports', message: error.message }))
     return () => { ignore = true }
-  }, [userId, isStaff])
+  }, [])
 
   return (
     <>
@@ -56,7 +55,7 @@ export function LostReportsPage() {
               </Table.Thead>
               <Table.Tbody>
                 {reports.map((report) => (
-                  <Table.Tr key={report.reportId}>
+                  <Table.Tr key={report.reportId} onClick={() => navigate(`/lost-reports/${report.reportId}`)} style={{ cursor: 'pointer' }}>
                     <Table.Td>
                       <Text fw={500} size="sm">{report.name}</Text>
                       {report.description && <Text c="dimmed" size="xs" lineClamp={1}>{report.description}</Text>}

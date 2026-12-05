@@ -1,12 +1,12 @@
 import { AppShell, Container, Group, Text } from '@mantine/core'
 import { IconPackage } from '@tabler/icons-react'
 import { Link, NavLink, Outlet } from 'react-router'
-import { AccountSwitch } from '../account/AccountSwitch'
-import { useAccount } from '../account/accountContext'
+import { useAuth } from '../auth/authContext'
+import { UserMenu } from '../auth/UserMenu'
 import classes from './AppLayout.module.css'
 
 export function AppLayout() {
-  const { isStaff } = useAccount()
+  const { isStaff } = useAuth()
 
   return (
     <AppShell header={{ height: 64 }} padding="md">
@@ -22,9 +22,10 @@ export function AppLayout() {
                 <NavLink to="/" end className={classes.link}>Catalog</NavLink>
                 <NavLink to="/lost-reports" className={classes.link}>Lost Reports</NavLink>
                 {isStaff && <NavLink to="/claims" className={classes.link}>Claims</NavLink>}
+                {isStaff && <NavLink to="/verification" className={classes.link}>Verification</NavLink>}
               </Group>
             </Group>
-            <AccountSwitch />
+            <UserMenu />
           </Group>
         </Container>
       </AppShell.Header>
